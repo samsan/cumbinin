@@ -252,7 +252,8 @@ impl Renderer {
         for i in range.clone() {
             let Some((sx, sy)) = screen(i) else { continue };
             let c = &level.cells[i];
-            vis.push(Vis { code: st.cell_color[l][i], dim: c.land < 0.35, sx, sy });
+            // Celle quasi tutte d'acqua velate, ma solo se sono terreno: un dato ha sempre il suo colore pieno.
+            vis.push(Vis { code: st.cell_color[l][i], dim: c.land < 0.35 && !c.inhabited(), sx, sy });
             if !c.inhabited() {
                 glyphs.extend(glyph(c.ground.relief(), c.q, c.r, sx, sy));
             }

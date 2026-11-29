@@ -40,11 +40,12 @@ pub struct Palette {
     /// Quota di edifici recenti: da nulla a molta.
     pub recent: &'static [Rgb],
     /// Terreno sotto la nebbia, nell'ordine di [`crate::model::Relief`]: pianura, collina,
-    /// montagna, alta montagna, acqua. Toni spenti, perché i dati restino in primo piano.
+    /// montagna, alta montagna, acqua. Grigi (l'acqua grigio ardesia): sulla mappa il colore
+    /// è riservato ai dati, il terreno si riconosce dall'ombreggiatura e dai simboli.
     pub terrain: [Rgb; 5],
 }
 
-const TERRAIN: [Rgb; 5] = [Rgb::hex(0x5c6446), Rgb::hex(0x535c3c), Rgb::hex(0x5d5548), Rgb::hex(0x6c6862), Rgb::hex(0x24577a)];
+const TERRAIN: [Rgb; 5] = [Rgb::hex(0x5d5e5a), Rgb::hex(0x565752), Rgb::hex(0x5d5955), Rgb::hex(0x6c6a67), Rgb::hex(0x2b3a47)];
 
 pub const STANDARD: Palette = Palette {
     // Dal verde-acqua (economico) al porpora (caro).
@@ -93,11 +94,11 @@ pub const COLORBLIND: Palette = Palette {
         Rgb::hex(0xfde725),
     ],
     recent: &VIRIDIS,
-    terrain: [TERRAIN[0], TERRAIN[1], TERRAIN[2], TERRAIN[3], Rgb::hex(0x1b3550)],
+    terrain: [TERRAIN[0], TERRAIN[1], TERRAIN[2], TERRAIN[3], Rgb::hex(0x1c2630)],
 };
 
-/// Celle abitate senza dato per la lente.
-pub const NODATA: Rgb = Rgb::hex(0x4a4f57);
+/// Celle abitate senza dato per la lente: grigio più chiaro del terreno, per distinguerle.
+pub const NODATA: Rgb = Rgb::hex(0x858a91);
 
 /// "Mare" dietro la mappa: la nebbia attorno all'area sfuma verso questo colore.
 pub const OCEAN: Rgb = Rgb::hex(0x10293b);

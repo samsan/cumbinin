@@ -461,10 +461,10 @@ impl State {
         };
         let n = stops.len();
         // Tavolozza: [colori della lente, nessun dato, terreni, terreni nella nebbia × 3] × ombreggiatura.
-        // Il rilievo pesa poco sui dati e molto sul terreno; l'acqua è piatta.
+        // I dati sono piatti (un valore, un colore); il rilievo ombreggia solo il terreno, acqua esclusa.
         let water = Relief::Water as usize;
-        let mut base: Vec<(Rgb, f32)> = stops.iter().map(|&c| (c, 0.35)).collect();
-        base.push((NODATA, 0.35));
+        let mut base: Vec<(Rgb, f32)> = stops.iter().map(|&c| (c, 0.0)).collect();
+        base.push((NODATA, 0.0));
         base.extend(pal.terrain.iter().enumerate().map(|(i, &c)| (c, if i == water { 0.0 } else { 1.0 })));
         for mix in FOG_MIX {
             base.extend(pal.terrain.iter().enumerate().map(|(i, &c)| (c.mix(OCEAN, mix), if i == water { 0.0 } else { 0.6 })));
