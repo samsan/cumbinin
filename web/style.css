@@ -258,6 +258,8 @@ button, select, input { font: inherit; color: inherit; }
 }
 /* Aperta: il pulsante è la freccia nell'angolo. Chiusa: resta solo il pulsante tondo. */
 .legbtn[aria-expanded="true"] { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; }
+/* Area di tocco di 44 px attorno alla freccia: col dito (soprattutto su iOS) 26 px non bastano. */
+.legbtn[aria-expanded="true"]::before { content: ""; position: absolute; inset: -9px; }
 .legbtn[aria-expanded="false"] { width: 42px; height: 42px; box-shadow: var(--shadow); }
 .legbtn[aria-expanded="false"] + .legend,
 .legbtn[aria-expanded="true"] .ic-open,
