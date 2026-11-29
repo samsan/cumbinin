@@ -117,6 +117,8 @@ button, select, input { font: inherit; color: inherit; }
 .icon.step { width: 30px; height: 30px; font-size: 11px; }
 .icon.step:disabled { opacity: 0.35; cursor: default; border-color: var(--line); color: var(--ink); }
 @media (pointer: coarse) { .icon.step { width: 40px; height: 40px; } }
+/* Solo tocco (telefoni, tablet): niente tastiera, quindi niente pulsante delle scorciatoie. */
+@media (hover: none) and (pointer: coarse) { #keysbtn { display: none; } }
 
 .tipbox { position: relative; margin-right: 4px; }
 .tipmenu {
@@ -184,7 +186,9 @@ button, select, input { font: inherit; color: inherit; }
   transition: transform 0.25s ease, visibility 0s linear 0.25s;
 }
 #panel.open { transform: none; visibility: visible; transition: transform 0.25s ease; }
-#panel .close { position: absolute; right: 10px; top: 10px; z-index: 2; }
+/* Pulsanti di chiusura di pannello e finestre: "sticky" restano in alto a destra mentre il
+   contenuto scorre; "float" per non spingere giù il testo. */
+#panel .close { position: sticky; top: 10px; float: right; margin: 10px 10px 0 0; z-index: 2; }
 @media (pointer: coarse) { #panel .close { width: 40px; height: 40px; } }
 .phead {
   padding: 16px 52px 14px 18px;
@@ -300,7 +304,7 @@ button, select, input { font: inherit; color: inherit; }
   transition: opacity 0.2s, transform 0.2s, visibility 0s linear 0.2s;
 }
 .dialog.open { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%); visibility: visible; transition-delay: 0s; }
-.dialog .close { position: absolute; right: 12px; top: 12px; }
+.dialog .close { position: sticky; top: 0; float: right; margin: 0 -10px 0 8px; z-index: 1; }
 .dialog h2 { font-family: var(--serif); color: var(--bronze); margin: 0 0 6px; }
 .dialog h3 { font-family: var(--serif); color: var(--bronze); font-size: 14px; margin: 16px 0 6px; letter-spacing: 0.06em; }
 .dialog ul { padding-left: 18px; }
