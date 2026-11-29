@@ -288,7 +288,7 @@ fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
 /// Aggiorna il pannello dell'esagono selezionato quando cambia qualcosa di rilevante.
 fn sync_panel(a: &mut App) {
     let st = &a.st;
-    let key = st.selected_cell().map(|(l, i)| (l, i, st.lens, st.tip, st.sem, st.lang, st.cvd));
+    let key = st.selected_cell().filter(|_| st.panel).map(|(l, i)| (l, i, st.lens, st.tip, st.sem, st.lang, st.cvd));
     if key == a.panel_key {
         return;
     }
@@ -459,6 +459,7 @@ fn pick_result(i: usize) {
         with_app(|a| {
             a.st.fly_to(h.x, h.y, h.scale, t);
             a.st.selected = Some((h.x, h.y));
+            a.st.panel = true;
             a.hits.clear();
         });
         if let Ok(inp) = el("search").dyn_into::<HtmlInputElement>() {
@@ -603,7 +604,7 @@ fn tip_menu_move(d: i32) {
 
 // ---------------------------------------------------------------- tastiera
 
-/// Esc chiude la cosa aperta più "in alto"; poi la selezione, poi il mirino.
+/// Esc chiude la cosa aperta più "in alto"; poi il pannello dell'esagono (la selezione resta), poi il mirino.
 fn escape() {
     if menu_open() {
         close_tip_menu(true);
@@ -613,8 +614,8 @@ fn escape() {
         close_dialog("info");
     } else {
         with_app(|a| {
-            if a.st.selected.is_some() {
-                a.st.selected = None;
+            if a.st.panel {
+                a.st.panel = false;
             } else {
                 a.st.crosshair = false;
                 a.st.hover = None;
@@ -936,7 +937,7 @@ fn attach_events() {
     on_click("zout", |_| zoom_center(1.0 / 1.8));
     on_click("zhome", |_| fly(|st| st.home_camera()));
     on_click("panel-close", |_| {
-        with_app(|a| a.st.selected = None);
+        with_app(|a| a.st.panel = false);
         request_frame();
     });
     on_click("cvdbtn", |_| toggle_cvd());

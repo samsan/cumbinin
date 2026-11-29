@@ -149,7 +149,6 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
         _ => h.push_str(&format!("<section><p class=\"muted\">{}</p></section>", t.no_buildings)),
     }
 
-    h.push_str(&format!("<section class=\"soon\"><h3>{}</h3><p class=\"muted\">{}</p></section>", t.energy, t.energy_soon));
     h.push_str(&format!("<footer class=\"psrc\">{}</footer>", t.panel_sources));
     h
 }
@@ -212,12 +211,8 @@ pub fn legend_html(st: &State) -> String {
 
 pub fn info_html(st: &State) -> String {
     let (ds, t) = (&st.ds, st.t());
-    let mut h = format!("<h2>{}</h2>", t.info_h);
-    h.push_str(&format!(
-        "<p class=\"muted\">{}</p><h3>{}</h3><ul class=\"src\">",
-        fill(t.built_on, &[&esc(&ds.built_at)]),
-        t.sources_h
-    ));
+    let mut h = format!("<h2>{}</h2>", t.info);
+    h.push_str(&format!("<p class=\"muted\">{}</p><ul class=\"src\">", fill(t.built_on, &[&esc(&ds.built_at)])));
     for s in &ds.sources {
         h.push_str(&format!(
             "<li><b>{}</b><br><span class=\"muted\">{} · {} {} · {}</span>{}</li>",
@@ -229,17 +224,7 @@ pub fn info_html(st: &State) -> String {
             if s.url.is_empty() { String::new() } else { format!("<br><a href=\"{0}\" target=\"_blank\" rel=\"noopener\">{0}</a>", esc(&s.url)) }
         ));
     }
-    h.push_str(&format!("</ul><h3>{}</h3><ul>", t.read_h));
-    for n in t.notes {
-        h.push_str(&format!("<li>{n}</li>"));
-    }
-    if let (Some(a), Some(b)) = (ds.semesters.first(), ds.semesters.last()) {
-        h.push_str(&format!("<li>{}</li>", fill(t.series, &[&format_semester(*a), &format_semester(*b)])));
-        if ds.omi_published > *b {
-            h.push_str(&format!("<li>{}</li>", fill(t.published, &[&format_semester(ds.omi_published)])));
-        }
-    }
-    h.push_str(&format!("</ul><h3>{}</h3><p>{}</p>", t.update_h, t.update_p));
+    h.push_str("</ul>");
     h
 }
 

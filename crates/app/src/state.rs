@@ -108,8 +108,11 @@ pub struct State {
     /// Navigazione da tastiera: mirino al centro, l'esagono sotto il mirino è evidenziato.
     pub crosshair: bool,
     pub hover: Option<(usize, u32)>,
-    /// Punto selezionato (mondo): la cella si ricalcola a ogni livello.
+    /// Punto selezionato (mondo): la cella si ricalcola a ogni livello. Resta evidenziata anche
+    /// a pannello chiuso, finché non se ne sceglie un'altra.
     pub selected: Option<(f64, f64)>,
+    /// Pannello dei dettagli della cella selezionata aperto.
+    pub panel: bool,
     pub comune_color: Vec<Rgb>,
     /// Nomi dei comuni in maiuscolo, per i banner.
     pub comune_upper: Vec<String>,
@@ -172,6 +175,7 @@ impl State {
             crosshair: false,
             hover: None,
             selected: None,
+            panel: false,
             comune_color: color_comuni(&ds, idx.last()),
             comune_upper: Vec::new(),
             cell_color: Vec::new(),
@@ -358,9 +362,13 @@ impl State {
         self.cell_at(x, y)
     }
 
-    /// Seleziona il punto `(x, y)` del mondo, se cade su una cella.
+    /// Seleziona il punto `(x, y)` del mondo e apre il pannello, se cade su una cella;
+    /// altrimenti chiude solo il pannello e la selezione precedente resta.
     pub fn select(&mut self, x: f64, y: f64) {
-        self.selected = self.cell_at(x, y).map(|_| (x, y));
+        self.panel = self.cell_at(x, y).is_some();
+        if self.panel {
+            self.selected = Some((x, y));
+        }
     }
 
     pub fn selected_cell(&self) -> Option<(usize, u32)> {
@@ -807,6 +815,22 @@ mod tests {
             levels: vec![Level { size: 500.0, cells, fog: vec![FogCell { q: 2, r: 0, ground: Ground { water: 100, ..Default::default() }, fade: 1 }] }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn selection_survives_closing_the_panel() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        let (x, y) = st.idx[0].layout.center(st.cell(0, 0).hex());
+        st.select(x, y);
+        assert!(st.panel);
+        assert_eq!(st.selected_cell(), Some((0, 0)));
+        st.panel = false; // pulsante × o Esc
+        assert_eq!(st.selected_cell(), Some((0, 0)), "a pannello chiuso la cella resta selezionata");
+        st.select(1e7, 1e7); // clic fuori dalla regione
+        assert!(!st.panel);
+        assert_eq!(st.selected_cell(), Some((0, 0)));
+        st.select(x, y);
+        assert!(st.panel, "un nuovo clic sulla cella riapre il pannello");
     }
 
     #[test]

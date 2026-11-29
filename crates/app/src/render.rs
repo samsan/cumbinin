@@ -18,12 +18,15 @@ use cumbinin_core::model::Relief;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement};
 
+use crate::fmt;
 use crate::state::{Camera, Lens, State};
 
 const NAME_FONT: &str = "600 11.5px Cinzel, Georgia, serif";
 const VALUE_FONT: &str = "700 11px system-ui, sans-serif";
 const PLACE_FONT: &str = "italic 500 12px Georgia, 'Times New Roman', serif";
 const BANNER_H: f64 = 20.0;
+/// Raggio a schermo (px) da cui, con la lente prezzo, ogni esagono abitato mostra il suo €/m².
+const CELL_VALUE_R: f64 = 22.0;
 
 /// Margine del buffer oltre la vista, per lato, in frazione della vista.
 const OVERSCAN: f64 = 0.25;
@@ -176,28 +179,33 @@ impl Renderer {
         let _ = fx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
         fx.clear_rect(0.0, 0.0, cam.w, cam.h);
         let c = corners(st.ds.levels[level].size * cam.scale);
-        // Contorno di una cella del livello corrente, con alone facoltativo.
-        let outline = |i: u32, color: &str, w: f64, glow: f64| {
+        // Contorno di una cella del livello corrente, con velo chiaro e alone facoltativi.
+        let outline = |i: u32, color: &str, w: f64, glow: f64, fill: Option<&str>| {
             let (x, y) = st.idx[level].layout.center(st.cell(level, i).hex());
             let (sx, sy) = cam.to_screen(x, y);
             fx.save();
-            if glow > 0.0 {
-                fx.set_shadow_color("rgba(255,200,80,0.9)");
-                fx.set_shadow_blur(glow);
-            }
             fx.begin_path();
             hex_path(fx, sx, sy, &c);
             fx.close_path();
+            if let Some(f) = fill {
+                fx.set_fill_style_str(f);
+                fx.fill();
+            }
+            if glow > 0.0 {
+                fx.set_shadow_color("rgba(255,220,120,1)");
+                fx.set_shadow_blur(glow);
+            }
             fx.set_stroke_style_str(color);
             fx.set_line_width(w);
             fx.stroke();
             fx.restore();
         };
         if let Some((_, i)) = st.hover.filter(|h| h.0 == level) {
-            outline(i, "rgba(255,255,255,0.9)", 2.0, 0.0);
+            outline(i, "rgba(255,255,255,0.9)", 2.0, 0.0, None);
         }
+        // Selezione: oro chiaro con alone e un velo che schiarisce la cella; resta anche a pannello chiuso.
         if let Some((_, i)) = st.selected_cell() {
-            outline(i, "#ffd35c", 3.0, 14.0);
+            outline(i, "#ffe68a", 3.5, 18.0, Some("rgba(255,240,190,0.25)"));
         }
         if st.crosshair {
             let (cx, cy) = (cam.w / 2.0, cam.h / 2.0);
@@ -362,10 +370,34 @@ impl Renderer {
             ctx.stroke();
         }
 
-        self.labels(ctx, st, &cam, l, r);
+        let placed = self.labels(ctx, st, &cam, l, r);
+
+        // Da vicino, con la lente prezzo: il €/m² su ogni esagono abitato, scuro sui colori
+        // chiari e chiaro su quelli scuri; salta gli esagoni dove coprirebbe banner e nomi.
+        if st.lens == Lens::Price && r >= CELL_VALUE_R {
+            let fs = (r * 0.4).clamp(10.0, 16.0);
+            ctx.set_font(&format!("700 {fs:.0}px system-ui, sans-serif"));
+            ctx.set_text_align("center");
+            ctx.set_text_baseline("middle");
+            for i in range.clone() {
+                let c = &level.cells[i];
+                let Some((sx, sy)) = screen(i).filter(|_| c.inhabited()) else { continue };
+                let Some(p) = c.price(&st.ds, st.tip, st.sem) else { continue };
+                let text = fmt::int(p.mid as f64);
+                let hw = fs * 0.3 * text.len() as f64; // metà larghezza, stimata: misurarla costa
+                let rect = Rect { x0: sx - hw, y0: sy - fs / 2.0, x1: sx + hw, y1: sy + fs / 2.0 };
+                if placed.iter().any(|q| q.hits(&rect, 2.0)) {
+                    continue;
+                }
+                let dark = luminance(st.price_color(p.mid)) > 150.0;
+                ctx.set_fill_style_str(if dark { "rgba(20,22,26,0.85)" } else { "rgba(251,246,234,0.92)" });
+                let _ = ctx.fill_text(&text, sx, sy);
+            }
+        }
     }
 
-    fn labels(&mut self, ctx: &Ctx, st: &State, cam: &Camera, l: usize, r: f64) {
+    /// Banner dei comuni e nomi delle località; restituisce i riquadri occupati.
+    fn labels(&mut self, ctx: &Ctx, st: &State, cam: &Camera, l: usize, r: f64) -> Vec<Rect> {
         let mut placed: Vec<Rect> = Vec::new();
         let inside = |x: f64, y: f64| x > -80.0 && x < cam.w + 80.0 && y > -40.0 && y < cam.h + 40.0;
 
@@ -446,7 +478,7 @@ impl Renderer {
 
         // Località (frazioni, borghi) quando si è abbastanza vicini.
         if l < 2 {
-            return;
+            return placed;
         }
         let max_kind = if l >= 3 && r >= 14.0 { 4 } else if l >= 3 { 3 } else { 2 };
         if self.place_w.len() != st.ds.places.len() {
@@ -486,6 +518,7 @@ impl Renderer {
             }
             let _ = ctx.fill_text(name, sx, sy);
         }
+        placed
     }
 }
 
