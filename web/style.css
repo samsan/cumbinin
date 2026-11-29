@@ -149,9 +149,9 @@ button, select, input { font: inherit; color: inherit; }
 .badge.stale::before { content: "⚠ "; }
 
 /* ---------------------------------------------------------------- ricerca */
+/* Dentro la barra: sul computer sporge sotto di essa, sul telefono è la sua ultima riga (vedi in fondo). */
 .searchbox {
-  position: fixed; left: 16px; top: calc(var(--topbar-h) + 14px); width: min(360px, calc(100vw - 32px));
-  z-index: 9;
+  position: absolute; left: 16px; top: calc(100% + 14px); width: min(360px, calc(100vw - 32px));
 }
 #search {
   width: 100%; padding: 9px 14px;
@@ -161,6 +161,7 @@ button, select, input { font: inherit; color: inherit; }
 }
 #search::placeholder { color: var(--muted); }
 #results {
+  position: absolute; left: 0; right: 0; top: 100%;
   list-style: none; margin: 6px 0 0; padding: 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: var(--shadow); display: none; max-height: 50vh; overflow-y: auto;
@@ -184,6 +185,7 @@ button, select, input { font: inherit; color: inherit; }
 }
 #panel.open { transform: none; visibility: visible; transition: transform 0.25s ease; }
 #panel .close { position: absolute; right: 10px; top: 10px; z-index: 2; }
+@media (pointer: coarse) { #panel .close { width: 40px; height: 40px; } }
 .phead {
   padding: 16px 52px 14px 18px;
   border-bottom: 1px solid var(--line);
@@ -248,12 +250,19 @@ button, select, input { font: inherit; color: inherit; }
 .psrc { padding: 10px 18px 16px; font-size: 11px; color: var(--muted); }
 
 /* ---------------------------------------------------------------- legenda, zoom, crediti */
+.legendbox { position: fixed; left: 16px; bottom: calc(var(--foot-h) + 12px); z-index: 7; }
 .legend {
-  position: fixed; left: 16px; bottom: calc(var(--foot-h) + 12px); width: min(300px, calc(100vw - 32px));
+  width: min(300px, calc(100vw - 32px));
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 10px 12px; box-shadow: var(--shadow); z-index: 7;
+  padding: 10px 12px; box-shadow: var(--shadow);
 }
-.legend .lt { font-family: var(--serif); color: var(--bronze); font-size: 13px; letter-spacing: 0.05em; }
+/* Aperta: il pulsante è la freccia nell'angolo. Chiusa: resta solo il pulsante tondo. */
+.legbtn[aria-expanded="true"] { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; }
+.legbtn[aria-expanded="false"] { width: 42px; height: 42px; box-shadow: var(--shadow); }
+.legbtn[aria-expanded="false"] + .legend,
+.legbtn[aria-expanded="true"] .ic-open,
+.legbtn[aria-expanded="false"] .ic-close { display: none; }
+.legend .lt { font-family: var(--serif); color: var(--bronze); font-size: 13px; letter-spacing: 0.05em; padding-right: 26px; }
 .legend .ls { font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
 .legend .help { color: var(--ink-2); }
 .legend .grad { height: 10px; border-radius: 3px; }
@@ -276,7 +285,9 @@ button, select, input { font: inherit; color: inherit; }
   z-index: 6;
 }
 .attrib .warn { color: #ffd9a0; }
-.attrib .credits { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attrib .credits { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attrib .repo { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); text-decoration: none; }
+.attrib .repo:hover { color: var(--gold); }
 
 .dialog {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0.98);
@@ -335,14 +346,18 @@ kbd {
   .right .icon { width: 30px; height: 30px; font-size: 15px; }
   .langs button { padding: 3px 6px; font-size: 11px; }
   .attrib { padding-left: 12px; padding-right: 12px; }
-  .searchbox { left: 12px; width: calc(100vw - 24px); }
+  .searchbox { position: relative; left: auto; top: auto; order: 4; width: 100%; }
+  /* Il pannello resta sempre sotto la barra, così la ricerca e il pulsante di chiusura restano visibili. */
   #panel {
-    left: 12px; right: 12px; width: auto; top: auto; bottom: calc(var(--foot-h) + 6px); max-height: 62vh;
+    left: 12px; right: 12px; width: auto; top: auto; bottom: calc(var(--foot-h) + 6px);
+    max-height: min(62vh, calc(100vh - var(--topbar-h) - var(--foot-h) - 20px));
+    max-height: min(62dvh, calc(100dvh - var(--topbar-h) - var(--foot-h) - 20px));
     transform: translateY(calc(100% + 40px));
   }
   #panel.open { transform: none; }
   #panel.open ~ .zoom { display: none; }
-  .legend { bottom: calc(var(--foot-h) + 8px); width: min(260px, calc(100vw - 90px)); }
+  .legendbox { bottom: calc(var(--foot-h) + 8px); }
+  .legend { width: min(260px, calc(100vw - 90px)); }
 }
 @media (max-width: 400px) {
   .sigil { display: none; }

@@ -49,6 +49,7 @@ thread_local! {
 
 const LANG_KEY: &str = "cumbinin.lang";
 const CVD_KEY: &str = "cumbinin.cvd";
+const LEGEND_KEY: &str = "cumbinin.legend";
 
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.borrow_mut().as_mut().map(f))
@@ -344,6 +345,7 @@ fn apply_lang(a: &mut App) {
     set_label("zin", &format!("{} (+)", t.zoom_in));
     set_label("zout", &format!("{} (−)", t.zoom_out));
     set_label("zhome", &format!("{} (0)", t.zoom_home));
+    set_label("legbtn", t.legend);
     set_text("t-disclaimer", t.disclaimer);
     set_text("t-data", t.data);
     let _ = el("info").set_attribute("aria-label", t.info);
@@ -942,4 +944,17 @@ fn attach_events() {
     on_click("keysbtn", |_| toggle_dialog("keys"));
     on_click("info-close", |_| close_dialog("info"));
     on_click("keys-close", |_| close_dialog("keys"));
+
+    // Legenda: la scelta salvata, altrimenti chiusa sugli schermi stretti (coprirebbe la mappa).
+    // Lo stato sta in aria-expanded del pulsante, che il CSS usa per mostrarla o nasconderla.
+    let set_legend = |open: bool| {
+        let _ = el("legbtn").set_attribute("aria-expanded", if open { "true" } else { "false" });
+    };
+    let narrow = window().inner_width().ok().and_then(|w| w.as_f64()).is_some_and(|w| w <= 760.0);
+    set_legend(storage_get(LEGEND_KEY).map_or(!narrow, |s| s == "1"));
+    on_click("legbtn", move |_| {
+        let open = el("legbtn").get_attribute("aria-expanded").as_deref() != Some("true");
+        set_legend(open);
+        storage_set(LEGEND_KEY, if open { "1" } else { "0" });
+    });
 }
