@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cumbinin</title>
+  <meta name="description" content="Mappa esagonale dei prezzi delle case in Friuli Venezia Giulia, da dati open OMI e ISTAT">
+  <link rel="stylesheet" href="style.css">
+  <!-- Installabile come app (PWA): manifest, icone e service worker (sw.js). -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0a1622">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Cumbinin">
+  <!-- Scarica dati, wasm e font in parallelo, senza aspettare che parta il JS. -->
+  <link rel="preload" href="assets/fvg.bin" as="fetch" crossorigin>
+  <link rel="preload" href="pkg/cumbinin_app_bg.wasm" as="fetch" crossorigin>
+  <link rel="modulepreload" href="pkg/cumbinin_app.js">
+  <link rel="preload" href="fonts/Cinzel.woff" as="font" type="font/woff" crossorigin>
+</head>
+<body>
+  <!-- I testi qui sotto sono in italiano; all'avvio l'app li sostituisce nella lingua scelta. -->
+  <canvas id="map" tabindex="0" aria-label="Mappa esagonale del Friuli Venezia Giulia"></canvas>
+  <canvas id="fx" aria-hidden="true"></canvas>
+
+  <header id="topbar">
+    <div class="brand">
+      <span class="sigil" aria-hidden="true">⬢</span>
+      <div><b>CUMBININ</b><small id="t-area">Friuli Venezia Giulia</small></div>
+    </div>
+    <nav id="lenses" class="lenses" aria-label="Lenti">
+      <button data-lens="price" class="active" aria-pressed="true"><span aria-hidden="true">◆</span> <span class="ln">Prezzo</span><span class="long"> €/m²</span></button>
+      <button data-lens="age" aria-pressed="false"><span aria-hidden="true">⌛</span> <span class="ln">Età</span><span class="long"> edifici</span></button>
+      <button data-lens="recent" aria-pressed="false"><span aria-hidden="true">✦</span> <span class="ln">Nuove</span><span class="long"> costruzioni</span></button>
+    </nav>
+    <div id="timebox" class="timebox">
+      <div class="tipbox">
+        <button id="tipbtn" class="pill" aria-haspopup="menu" aria-expanded="false" aria-controls="tipmenu"><span id="tipname">—</span> <span aria-hidden="true">▾</span></button>
+        <div id="tipmenu" class="tipmenu" role="menu" hidden></div>
+      </div>
+      <button id="semprev" class="icon step" aria-label="Semestre precedente">◀</button>
+      <input id="sem" type="range" min="0" max="0" step="1" value="0" aria-label="Semestre">
+      <button id="semnext" class="icon step" aria-label="Semestre successivo">▶</button>
+      <output id="semlabel" for="sem">—</output>
+    </div>
+    <div class="right">
+      <span id="badge" class="badge">…</span>
+      <div id="langs" class="langs" role="group" aria-label="Lingua">
+        <button data-lang="it" lang="it" title="Italiano">IT</button>
+        <button data-lang="fur" lang="fur" title="Furlan">FUR</button>
+        <button data-lang="en" lang="en" title="English">EN</button>
+      </div>
+      <button id="cvdbtn" class="icon" aria-pressed="false" aria-label="Colori per daltonici"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button>
+      <button id="keysbtn" class="icon" aria-label="Scorciatoie da tastiera">?</button>
+      <button id="infobtn" class="icon" aria-label="Fonti e limiti">i</button>
+    </div>
+  </header>
+
+  <div class="searchbox">
+    <input id="search" type="search" placeholder="Cerca comune, frazione o zona OMI…  ( / )" autocomplete="off" aria-label="Cerca">
+    <ul id="results" role="listbox"></ul>
+  </div>
+
+  <aside id="panel" aria-live="polite">
+    <button id="panel-close" class="icon close" aria-label="Chiudi">×</button>
+    <div id="panel-body"></div>
+  </aside>
+
+  <div id="legend" class="legend"></div>
+
+  <div class="zoom">
+    <button id="zin" class="icon" aria-label="Avvicina">+</button>
+    <button id="zout" class="icon" aria-label="Allontana">−</button>
+    <button id="zhome" class="icon" aria-label="Vista iniziale">⌂</button>
+  </div>
+
+  <footer id="foot" class="attrib">
+    <span id="t-disclaimer" class="warn">⚠ Esperimento non ufficiale, dati indicativi: verifica sempre i dati ufficiali prima di decidere.</span>
+    <span class="credits"><span id="t-data">Dati:</span> Agenzia delle Entrate – OMI · ISTAT (CC BY 4.0) · © OpenStreetMap contributors (ODbL) · Copernicus DEM · ESA WorldCover 2021 (CC BY 4.0)</span>
+  </footer>
+
+  <div id="info" class="dialog" role="dialog" aria-modal="false" aria-label="Fonti e limiti" tabindex="-1">
+    <button id="info-close" class="icon close" aria-label="Chiudi">×</button>
+    <div id="info-body"></div>
+  </div>
+
+  <div id="keys" class="dialog narrow" role="dialog" aria-modal="false" aria-label="Scorciatoie da tastiera" tabindex="-1">
+    <button id="keys-close" class="icon close" aria-label="Chiudi">×</button>
+    <div id="keys-body"></div>
+  </div>
+
+  <div id="loading"><div class="spin" aria-hidden="true">⬢</div><div>CUMBININ</div></div>
+
+  <script type="module">
+    import init from './pkg/cumbinin_app.js';
+    init().catch((e) => {
+      document.getElementById('loading').innerHTML = '<div class="err">⚠ ' + String(e) + '</div>';
+    });
+    // Dopo il caricamento, per non rubare banda a dati e wasm.
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+    }
+  </script>
+</body>
+</html>

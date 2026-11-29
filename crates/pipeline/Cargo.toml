@@ -1,0 +1,30 @@
+[package]
+name = "cumbinin-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pipeline dati: scarica, normalizza e aggrega le fonti open in esagoni"
+
+[[bin]]
+name = "cumbinin-data"
+path = "src/main.rs"
+
+[dependencies]
+cumbinin-core = { path = "../core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+encoding_rs = "0.8"
+humantime = "2"
+miniz_oxide = "0.9"
+rayon = "1"
+regex = "1"
+rstar = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+shapefile = "0.6"
+toml = "0.8"
+ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tiff = "0.9"

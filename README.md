@@ -1,0 +1,13 @@
+# Cumbinin
+
+*Ispirato a un [post di Andrej Karpathy](https://x.com/karpathy/status/2125779541952246039).*
+
+Cerchi casa? Mappa in stile *Civilization*, del mercato della casa in **Friuli Venezia Giulia**.
+
+Per ogni area mostra:
+
+- il prezzo al m² e la sua storia dal 2016;
+- l'epoca degli edifici;
+- l'edilizia recente.
+
+> ⚠ È un esperimento non ufficiale: i valori sono indicativi. Per decidere, verifica sempre i dati ufficiali.

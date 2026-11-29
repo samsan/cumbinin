@@ -1,0 +1,917 @@
+//! Stato dell'app indipendente dal browser (testabile in nativo):
+//! camera, livello di dettaglio, lenti, colori, lingua, ricerca.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Range;
+
+use cumbinin_core::color::*;
+use cumbinin_core::hex::{Hex, Layout};
+use cumbinin_core::model::*;
+
+use crate::fmt;
+use crate::i18n::{fill, Lang, T};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lens {
+    Price,
+    Age,
+    Recent,
+}
+
+impl Lens {
+    pub const ALL: [Lens; 3] = [Lens::Price, Lens::Age, Lens::Recent];
+
+    /// Nome nei link (`#lente=age`) e negli attributi `data-lens`.
+    pub fn code(self) -> &'static str {
+        ["price", "age", "recent"][self as usize]
+    }
+
+    pub fn from_code(s: &str) -> Option<Lens> {
+        Lens::ALL.into_iter().find(|l| l.code() == s)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub cx: f64,
+    pub cy: f64,
+    /// Pixel CSS per metro.
+    pub scale: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Camera {
+    pub fn to_screen(&self, x: f64, y: f64) -> (f64, f64) {
+        ((x - self.cx) * self.scale + self.w / 2.0, self.h / 2.0 - (y - self.cy) * self.scale)
+    }
+
+    pub fn to_world(&self, sx: f64, sy: f64) -> (f64, f64) {
+        (self.cx + (sx - self.w / 2.0) / self.scale, self.cy - (sy - self.h / 2.0) / self.scale)
+    }
+
+    /// Riquadro visibile in coordinate mondo: [minx, miny, maxx, maxy].
+    pub fn view_bbox(&self, margin_px: f64) -> [f64; 4] {
+        let (x0, y1) = self.to_world(-margin_px, -margin_px);
+        let (x1, y0) = self.to_world(self.w + margin_px, self.h + margin_px);
+        [x0, y0, x1, y1]
+    }
+}
+
+pub struct Anim {
+    from: (f64, f64, f64),
+    to: (f64, f64, f64),
+    t0: f64,
+    dur: f64,
+}
+
+pub struct LevelIdx {
+    pub layout: Layout,
+    pub map: HashMap<Hex, u32>,
+    /// Lati di confine comunale (cella, lato).
+    pub borders: Vec<(u32, u8)>,
+    /// Lati tra zone OMI dominanti diverse.
+    pub zone_edges: Vec<(u32, u8)>,
+    /// Lati sul bordo esterno dell'area.
+    pub outer: Vec<(u32, u8)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SearchHit {
+    pub label: String,
+    pub sub: String,
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+}
+
+struct SearchEntry {
+    /// Testo normalizzato in cui cercare.
+    key: String,
+    /// L'altro nome (italiano o friulano), normalizzato: si cerca anche con quello.
+    alt: String,
+    rank: u8,
+    hit: SearchHit,
+}
+
+pub struct State {
+    pub ds: Dataset,
+    pub idx: Vec<LevelIdx>,
+    pub cam: Camera,
+    pub lens: Lens,
+    pub tip: usize,
+    pub sem: usize,
+    pub lang: Lang,
+    /// Tavolozza per daltonici.
+    pub cvd: bool,
+    /// Navigazione da tastiera: mirino al centro, l'esagono sotto il mirino è evidenziato.
+    pub crosshair: bool,
+    pub hover: Option<(usize, u32)>,
+    /// Punto selezionato (mondo): la cella si ricalcola a ogni livello.
+    pub selected: Option<(f64, f64)>,
+    pub comune_color: Vec<Rgb>,
+    /// Nomi dei comuni in maiuscolo, per i banner.
+    pub comune_upper: Vec<String>,
+    /// Indice colore per cella, per livello: `base * NSHADE + ombreggiatura` (vedi `palette`).
+    pub cell_color: Vec<Vec<u16>>,
+    /// Come `cell_color`, per le celle di nebbia attorno all'area.
+    pub fog_color: Vec<Vec<u16>>,
+    pub palette: Vec<String>,
+    /// Cresce a ogni `recolor`: invalida la mappa già disegnata.
+    pub color_gen: u32,
+    pub comune_value: Vec<Option<f32>>,
+    /// Dominio log(prezzo) per tipologia: (p3, p97).
+    price_dom: Vec<(f32, f32)>,
+    pub anim: Option<Anim>,
+    pub min_scale: f64,
+    search: Vec<SearchEntry>,
+    /// Località in ordine di importanza (città → borghi), per le etichette.
+    pub place_order: Vec<u32>,
+    /// Comuni in ordine di popolazione decrescente, per i banner.
+    pub comune_order: Vec<u16>,
+}
+
+pub const RECENT_MAX: f32 = 0.30;
+/// Zoom massimo, in pixel per metro.
+pub const MAX_SCALE: f64 = 0.8;
+/// Quanto la nebbia attorno all'area sfuma il terreno verso il mare, per distanza.
+const FOG_MIX: [f32; 3] = [0.45, 0.62, 0.78];
+const PRICE_BUCKETS: usize = 64;
+/// Livelli di ombreggiatura del rilievo per ogni colore della tavolozza.
+pub const NSHADE: usize = 9;
+const FLAT_SHADE: usize = NSHADE / 2;
+
+/// Fascia di ombreggiatura (0..NSHADE) dall'illuminazione della cella (% rispetto al piano).
+fn shade_bucket(light: i8) -> usize {
+    (light as i32 + 45).div_euclid(10).clamp(0, NSHADE as i32 - 1) as usize
+}
+
+fn shaded(c: Rgb, step: f32) -> Rgb {
+    if step < 0.0 {
+        c.darken(-step)
+    } else {
+        c.lighten(step * 0.7)
+    }
+}
+
+impl State {
+    pub fn new(ds: Dataset, w: f64, h: f64) -> State {
+        let idx: Vec<LevelIdx> = ds.levels.iter().map(|l| build_level_idx(l, ds.origin)).collect();
+        let mut place_order: Vec<u32> = (0..ds.places.len() as u32).collect();
+        place_order.sort_by_key(|&i| ds.places[i as usize].kind);
+        let mut comune_order: Vec<u16> = (0..ds.comuni.len() as u16).collect();
+        comune_order.sort_by_key(|&i| Reverse(ds.comuni[i as usize].pop21));
+        let mut st = State {
+            cam: Camera { cx: 0.0, cy: 0.0, scale: 0.01, w, h },
+            lens: Lens::Price,
+            tip: 0,
+            sem: ds.semesters.len().saturating_sub(1),
+            lang: Lang::It,
+            cvd: false,
+            crosshair: false,
+            hover: None,
+            selected: None,
+            comune_color: color_comuni(&ds, idx.last()),
+            comune_upper: Vec::new(),
+            cell_color: Vec::new(),
+            fog_color: Vec::new(),
+            palette: Vec::new(),
+            color_gen: 0,
+            comune_value: Vec::new(),
+            price_dom: (0..ds.tipologie.len()).map(|t| price_domain(&ds, t)).collect(),
+            anim: None,
+            min_scale: 0.002,
+            search: Vec::new(),
+            place_order,
+            comune_order,
+            idx,
+            ds,
+        };
+        st.refresh_names();
+        st.fit_home();
+        st.recolor();
+        st
+    }
+
+    pub fn t(&self) -> &'static T {
+        self.lang.t()
+    }
+
+    pub fn pal(&self) -> &'static Palette {
+        if self.cvd {
+            &COLORBLIND
+        } else {
+            &STANDARD
+        }
+    }
+
+    pub fn set_lang(&mut self, lang: Lang) {
+        if self.lang != lang {
+            self.lang = lang;
+            self.refresh_names();
+        }
+    }
+
+    /// Banner e ricerca nella lingua corrente.
+    fn refresh_names(&mut self) {
+        self.comune_upper = (0..self.ds.comuni.len()).map(|ci| self.comune_name(ci).to_uppercase()).collect();
+        self.search = self.build_search();
+    }
+
+    /// Nome del comune nella lingua corrente: in friulano se esiste, altrimenti quello ufficiale.
+    pub fn comune_name(&self, ci: usize) -> &str {
+        let c = &self.ds.comuni[ci];
+        match (self.lang, &c.name_fur) {
+            (Lang::Fur, Some(f)) => f,
+            _ => &c.name,
+        }
+    }
+
+    /// Nome della località nella lingua corrente (vedi [`State::comune_name`]).
+    pub fn place_name(&self, pi: usize) -> &str {
+        let p = &self.ds.places[pi];
+        match (self.lang, &p.name_fur) {
+            (Lang::Fur, Some(f)) => f,
+            _ => &p.name,
+        }
+    }
+
+    pub fn set_cvd(&mut self, on: bool) {
+        if self.cvd != on {
+            self.cvd = on;
+            self.recolor();
+        }
+    }
+
+    // ------------------------------------------------------------ camera
+
+    pub fn home_camera(&self) -> (f64, f64, f64) {
+        let b = self.ds.bbox;
+        let (bw, bh) = ((b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0));
+        let scale = ((self.cam.w - 40.0) / bw).min((self.cam.h - 120.0) / bh) * 0.96;
+        ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, scale.max(1e-4))
+    }
+
+    pub fn fit_home(&mut self) {
+        let (cx, cy, s) = self.home_camera();
+        self.min_scale = s * 0.6;
+        self.cam.cx = cx;
+        self.cam.cy = cy;
+        self.cam.scale = s;
+    }
+
+    /// Nuove dimensioni della vista; se la camera era sulla vista iniziale la riadatta
+    /// (rotazione del telefono prima di toccare la mappa).
+    pub fn resize(&mut self, w: f64, h: f64) {
+        let (x, y, s) = self.home_camera();
+        let at_home = (self.cam.cx - x).abs() < 1.0 && (self.cam.cy - y).abs() < 1.0 && (self.cam.scale / s - 1.0).abs() < 1e-9;
+        self.cam.w = w;
+        self.cam.h = h;
+        if at_home {
+            self.fit_home();
+        } else {
+            self.min_scale = self.home_camera().2 * 0.6;
+        }
+    }
+
+    pub fn zoom_at(&mut self, sx: f64, sy: f64, factor: f64) {
+        self.anim = None;
+        let (wx, wy) = self.cam.to_world(sx, sy);
+        self.cam.scale = (self.cam.scale * factor).clamp(self.min_scale, MAX_SCALE);
+        self.cam.cx = wx - (sx - self.cam.w / 2.0) / self.cam.scale;
+        self.cam.cy = wy + (sy - self.cam.h / 2.0) / self.cam.scale;
+        self.clamp_center();
+    }
+
+    pub fn pan(&mut self, dx: f64, dy: f64) {
+        self.anim = None;
+        self.cam.cx -= dx / self.cam.scale;
+        self.cam.cy += dy / self.cam.scale;
+        self.clamp_center();
+    }
+
+    fn clamp_center(&mut self) {
+        let b = self.ds.bbox;
+        self.cam.cx = self.cam.cx.clamp(b[0], b[2]);
+        self.cam.cy = self.cam.cy.clamp(b[1], b[3]);
+    }
+
+    pub fn fly_to(&mut self, x: f64, y: f64, scale: f64, now: f64) {
+        let to = (x, y, scale.clamp(self.min_scale, MAX_SCALE));
+        self.anim = Some(Anim { from: (self.cam.cx, self.cam.cy, self.cam.scale), to, t0: now, dur: 750.0 });
+    }
+
+    /// Zoom sul centro (tasti e pulsanti): con un volo in corso parte dalla sua meta,
+    /// così pressioni ripetute si sommano.
+    pub fn zoom_step(&mut self, factor: f64, now: f64) {
+        let (x, y, s) = self.anim.as_ref().map_or((self.cam.cx, self.cam.cy, self.cam.scale), |a| a.to);
+        self.fly_to(x, y, s * factor, now);
+    }
+
+    /// Spostamento da tastiera: un volo in corso non si interrompe, si sposta con la vista.
+    pub fn nudge(&mut self, dx: f64, dy: f64) {
+        match self.anim.as_mut() {
+            Some(a) => {
+                let (wx, wy) = (dx / a.to.2, dy / a.to.2);
+                for p in [&mut a.from, &mut a.to] {
+                    p.0 -= wx;
+                    p.1 += wy;
+                }
+            }
+            None => self.pan(dx, dy),
+        }
+    }
+
+    /// Avanza l'animazione; `true` se è ancora in corso.
+    pub fn step_anim(&mut self, now: f64) -> bool {
+        let Some(a) = &self.anim else { return false };
+        let t = ((now - a.t0) / a.dur).clamp(0.0, 1.0);
+        let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+        let ls = a.from.2.ln() + (a.to.2.ln() - a.from.2.ln()) * e;
+        self.cam.cx = a.from.0 + (a.to.0 - a.from.0) * e;
+        self.cam.cy = a.from.1 + (a.to.1 - a.from.1) * e;
+        self.cam.scale = ls.exp();
+        if t >= 1.0 {
+            self.anim = None;
+            false
+        } else {
+            true
+        }
+    }
+
+    /// Livello più fine con esagoni di almeno 8 px di raggio.
+    pub fn level(&self) -> usize {
+        self.ds.levels.iter().rposition(|l| l.size * self.cam.scale >= 8.0).unwrap_or(0)
+    }
+
+    /// Cella del livello corrente nel punto `(x, y)` del mondo: (livello, indice).
+    pub fn cell_at(&self, x: f64, y: f64) -> Option<(usize, u32)> {
+        let l = self.level();
+        let li = self.idx.get(l)?;
+        li.map.get(&li.layout.hex_at(x, y)).map(|&i| (l, i))
+    }
+
+    /// Cella sotto il punto `(sx, sy)` dello schermo.
+    pub fn hit(&self, sx: f64, sy: f64) -> Option<(usize, u32)> {
+        let (x, y) = self.cam.to_world(sx, sy);
+        self.cell_at(x, y)
+    }
+
+    /// Seleziona il punto `(x, y)` del mondo, se cade su una cella.
+    pub fn select(&mut self, x: f64, y: f64) {
+        self.selected = self.cell_at(x, y).map(|_| (x, y));
+    }
+
+    pub fn selected_cell(&self) -> Option<(usize, u32)> {
+        self.selected.and_then(|(x, y)| self.cell_at(x, y))
+    }
+
+    pub fn cell(&self, level: usize, i: u32) -> &Cell {
+        &self.ds.levels[level].cells[i as usize]
+    }
+
+    /// Celle e celle di nebbia del livello nelle righe di esagoni che toccano `vb`
+    /// (sono ordinate per riga).
+    pub fn row_ranges(&self, level: usize, vb: [f64; 4]) -> (Range<usize>, Range<usize>) {
+        let lay = self.idx[level].layout;
+        let row = |y: f64| ((y - lay.origin[1]) / (1.5 * lay.size)) as i32;
+        let (r0, r1) = (row(vb[1]) - 1, row(vb[3]) + 1);
+        let l = &self.ds.levels[level];
+        (
+            l.cells.partition_point(|c| c.r < r0)..l.cells.partition_point(|c| c.r <= r1),
+            l.fog.partition_point(|c| c.r < r0)..l.fog.partition_point(|c| c.r <= r1),
+        )
+    }
+
+    // ------------------------------------------------------------ lenti e colori
+
+    pub fn set_lens(&mut self, lens: Lens) {
+        if self.lens != lens {
+            self.lens = lens;
+            self.recolor();
+        }
+    }
+
+    pub fn set_tip(&mut self, tip: usize) {
+        if tip < self.ds.tipologie.len() && tip != self.tip {
+            self.tip = tip;
+            self.recolor();
+        }
+    }
+
+    pub fn set_sem(&mut self, sem: usize) {
+        if sem < self.ds.semesters.len() && sem != self.sem {
+            self.sem = sem;
+            self.recolor();
+        }
+    }
+
+    /// Semestre precedente (`-1`) o successivo (`+1`), fermandosi agli estremi.
+    pub fn step_sem(&mut self, d: i32) {
+        let s = (self.sem as i32 + d).clamp(0, self.ds.semesters.len().saturating_sub(1) as i32);
+        self.set_sem(s as usize);
+    }
+
+    /// Tipologia successiva, ricominciando dalla prima.
+    pub fn next_tip(&mut self) {
+        if !self.ds.tipologie.is_empty() {
+            self.set_tip((self.tip + 1) % self.ds.tipologie.len());
+        }
+    }
+
+    /// Scala dei prezzi della tipologia corrente: log(€/m²) agli estremi.
+    pub fn price_scale(&self) -> (f32, f32) {
+        self.price_dom.get(self.tip).copied().unwrap_or((500f32.ln(), 2500f32.ln()))
+    }
+
+    /// Posizione 0..1 di un prezzo €/m² nella scala.
+    fn price_t(&self, v: f32) -> f32 {
+        let (lo, hi) = self.price_scale();
+        ((v.max(1.0).ln() - lo) / (hi - lo).max(1e-3)).clamp(0.0, 1.0)
+    }
+
+    pub fn price_color(&self, v: f32) -> Rgb {
+        ramp(self.pal().price, self.price_t(v))
+    }
+
+    /// Valore normalizzato 0..1 (o categoria per l'età) per una cella.
+    fn cell_t(&self, c: &Cell) -> Option<f32> {
+        match self.lens {
+            Lens::Price => Some(self.price_t(c.price(&self.ds, self.tip, self.sem)?.mid)),
+            Lens::Age => c.stats.as_ref()?.median_age_class().map(|k| k as f32),
+            Lens::Recent => c.stats.as_ref()?.share_recent().map(|s| (s / RECENT_MAX).clamp(0.0, 1.0)),
+        }
+    }
+
+    pub fn recolor(&mut self) {
+        let pal = self.pal();
+        let stops: Vec<Rgb> = match self.lens {
+            Lens::Price => (0..PRICE_BUCKETS).map(|i| ramp(pal.price, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
+            Lens::Age => pal.age.to_vec(),
+            Lens::Recent => (0..PRICE_BUCKETS).map(|i| ramp(pal.recent, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
+        };
+        let n = stops.len();
+        // Tavolozza: [colori della lente, nessun dato, terreni, terreni nella nebbia × 3] × ombreggiatura.
+        // Il rilievo pesa poco sui dati e molto sul terreno; l'acqua è piatta.
+        let water = Relief::Water as usize;
+        let mut base: Vec<(Rgb, f32)> = stops.iter().map(|&c| (c, 0.35)).collect();
+        base.push((NODATA, 0.35));
+        base.extend(pal.terrain.iter().enumerate().map(|(i, &c)| (c, if i == water { 0.0 } else { 1.0 })));
+        for mix in FOG_MIX {
+            base.extend(pal.terrain.iter().enumerate().map(|(i, &c)| (c.mix(OCEAN, mix), if i == water { 0.0 } else { 0.6 })));
+        }
+        self.palette = base
+            .iter()
+            .flat_map(|&(c, k)| (0..NSHADE).map(move |b| shaded(c, (b as f32 - FLAT_SHADE as f32) * 0.1 * k).css()))
+            .collect();
+
+        let code = |base: usize, shade: usize| (base * NSHADE + shade) as u16;
+        // Terreno: colore (dopo quelli della lente e "nessun dato") e ombreggiatura; l'acqua è piatta.
+        let terrain = |g: &Ground| {
+            let r = g.relief();
+            (n + 1 + r as usize, if r == Relief::Water { FLAT_SHADE } else { shade_bucket(g.light) })
+        };
+        let cell_color = self
+            .ds
+            .levels
+            .iter()
+            .map(|l| {
+                l.cells
+                    .iter()
+                    .map(|c| {
+                        if !c.inhabited() {
+                            // Nebbia di guerra: si vede solo il terreno.
+                            let (b, k) = terrain(&c.ground);
+                            return code(b, k);
+                        }
+                        let b = match self.cell_t(c) {
+                            Some(t) if self.lens == Lens::Age => (t as usize).min(n - 1),
+                            Some(t) => ((t * (n - 1) as f32).round() as usize).min(n - 1),
+                            None => n,
+                        };
+                        code(b, shade_bucket(c.ground.light))
+                    })
+                    .collect()
+            })
+            .collect();
+        let nt = pal.terrain.len();
+        self.fog_color = self
+            .ds
+            .levels
+            .iter()
+            .map(|l| {
+                l.fog
+                    .iter()
+                    .map(|f| {
+                        let (b, k) = terrain(&f.ground);
+                        code(b + nt * (1 + f.fade.min(2) as usize), k)
+                    })
+                    .collect()
+            })
+            .collect();
+        self.cell_color = cell_color;
+        self.color_gen = self.color_gen.wrapping_add(1);
+        self.comune_value = self.compute_comune_values();
+    }
+
+    /// Valore del comune per il banner (prezzo medio, classe d'epoca mediana, quota recente).
+    fn compute_comune_values(&self) -> Vec<Option<f32>> {
+        let n = self.ds.comuni.len();
+        let Some(level) = self.ds.levels.last() else { return vec![None; n] };
+        let mut num = vec![0.0f64; n];
+        let mut den = vec![0.0f64; n];
+        let mut ages = vec![[0.0f32; 9]; n];
+        for c in &level.cells {
+            let ci = c.comune as usize;
+            let Some(s) = &c.stats else { continue };
+            match self.lens {
+                Lens::Price => {
+                    if let Some(pv) = c.price(&self.ds, self.tip, self.sem) {
+                        let w = s.edi21.max(0.0) as f64;
+                        num[ci] += w * pv.mid as f64;
+                        den[ci] += w;
+                    }
+                }
+                Lens::Age | Lens::Recent => ages[ci].iter_mut().zip(&s.age).for_each(|(a, v)| *a += v),
+            }
+        }
+        (0..n)
+            .map(|ci| match self.lens {
+                Lens::Price => (den[ci] > 0.0).then(|| (num[ci] / den[ci]) as f32),
+                Lens::Age => median_class(&ages[ci]).map(|k| k as f32),
+                Lens::Recent => {
+                    let t: f32 = ages[ci].iter().sum();
+                    (t > 0.0).then(|| (ages[ci][7] + ages[ci][8]) / t)
+                }
+            })
+            .collect()
+    }
+
+    pub fn comune_value_text(&self, ci: usize) -> String {
+        match (self.lens, self.comune_value.get(ci).copied().flatten()) {
+            (_, None) => "—".into(),
+            (Lens::Price, Some(v)) => fmt::int(v as f64),
+            (Lens::Age, Some(v)) => AGE_SHORT[(v as usize).min(8)].to_string(),
+            (Lens::Recent, Some(v)) => fmt::pct(v as f64),
+        }
+    }
+
+    pub fn comune_value_color(&self, ci: usize) -> Rgb {
+        match (self.lens, self.comune_value.get(ci).copied().flatten()) {
+            (_, None) => NODATA,
+            (Lens::Price, Some(v)) => self.price_color(v),
+            (Lens::Age, Some(v)) => self.pal().age[(v as usize).min(8)],
+            (Lens::Recent, Some(v)) => ramp(self.pal().recent, v / RECENT_MAX),
+        }
+    }
+
+    /// Semestre corrente, "2026/1".
+    pub fn sem_label(&self) -> String {
+        self.ds.semesters.get(self.sem).map(|s| format_semester(*s)).unwrap_or_else(|| "—".into())
+    }
+
+    /// Serie storica (min, medio, max) della cella per la tipologia corrente.
+    pub fn price_series(&self, level: usize, i: u32) -> Vec<Option<(f32, f32, f32)>> {
+        let c = self.cell(level, i);
+        (0..self.ds.semesters.len())
+            .map(|s| c.price(&self.ds, self.tip, s).map(|p| (p.min, p.mid, p.max)))
+            .collect()
+    }
+
+    // ------------------------------------------------------------ ricerca
+
+    fn build_search(&self) -> Vec<SearchEntry> {
+        let t = self.t();
+        let fine = self.ds.levels.last().map(|l| l.size).unwrap_or(200.0);
+        let scale_for = |hex_m: f64| 26.0 / hex_m;
+        let mut out = Vec::new();
+        // Mostrato un nome, si cerca anche con l'altro; se differisce, il nome ufficiale va nel sottotitolo.
+        let other = |shown: &str, name: &str, fur: &Option<String>| fold(if shown == name { fur.as_deref().unwrap_or("") } else { name });
+        let with_official = |sub: String, shown: &str, name: &str| if shown == name { sub } else { format!("{sub} · {name}") };
+        for (ci, c) in self.ds.comuni.iter().enumerate() {
+            let name = self.comune_name(ci);
+            out.push(SearchEntry {
+                key: fold(name),
+                alt: other(name, &c.name, &c.name_fur),
+                rank: 0,
+                hit: SearchHit {
+                    label: name.into(),
+                    sub: with_official(t.comune.into(), name, &c.name),
+                    x: c.label[0],
+                    y: c.label[1],
+                    scale: scale_for(500.0),
+                },
+            });
+        }
+        for (pi, p) in self.ds.places.iter().enumerate() {
+            let name = self.place_name(pi);
+            let sub = if self.ds.comuni[p.comune as usize].name == p.name {
+                t.s_capoluogo.into()
+            } else {
+                fill(t.s_locality, &[self.comune_name(p.comune as usize)])
+            };
+            out.push(SearchEntry {
+                key: fold(name),
+                alt: other(name, &p.name, &p.name_fur),
+                rank: 1 + p.kind,
+                hit: SearchHit { label: name.into(), sub: with_official(sub, name, &p.name), x: p.x, y: p.y, scale: scale_for(fine) },
+            });
+        }
+        // Zone OMI: al baricentro (pesato per edifici) delle celle fini in cui prevalgono.
+        let mut acc = vec![(0.0f64, 0.0f64, 0.0f64); self.ds.zones.len()];
+        if let (Some(level), Some(li)) = (self.ds.levels.last(), self.idx.last()) {
+            for c in &level.cells {
+                if let Some(z) = c.dominant_zone() {
+                    let w = c.stats.as_ref().map(|s| s.edi21 as f64).unwrap_or(0.0) + 1e-3;
+                    let (x, y) = li.layout.center(c.hex());
+                    let e = &mut acc[z as usize];
+                    e.0 += w * x;
+                    e.1 += w * y;
+                    e.2 += w;
+                }
+            }
+        }
+        for (z, (x, y, w)) in self.ds.zones.iter().zip(acc) {
+            if w <= 0.0 {
+                continue;
+            }
+            let c = &self.ds.comuni[z.comune as usize];
+            out.push(SearchEntry {
+                key: fold(&format!("{} {} {} {}", z.code, z.descr, c.name, c.name_fur.as_deref().unwrap_or(""))),
+                alt: String::new(),
+                rank: 9,
+                hit: SearchHit {
+                    label: fill(t.s_zone, &[self.comune_name(z.comune as usize), &z.code]),
+                    sub: titlecase(&z.descr),
+                    x: x / w,
+                    y: y / w,
+                    scale: scale_for(fine * 1.6),
+                },
+            });
+        }
+        out
+    }
+
+    pub fn search(&self, q: &str, limit: usize) -> Vec<SearchHit> {
+        let q = fold(q.trim());
+        if q.chars().count() < 2 {
+            return Vec::new();
+        }
+        let mut hits: Vec<(u8, u8, usize, &SearchHit)> = self
+            .search
+            .iter()
+            .filter_map(|e| {
+                let label = fold(&e.hit.label);
+                let word = |s: &str| s.split([' ', '-', '\'']).any(|w| w.starts_with(&q));
+                let m = if label.starts_with(&q) || (!e.alt.is_empty() && e.alt.starts_with(&q)) {
+                    0
+                } else if word(&label) || word(&e.alt) {
+                    1
+                } else if e.key.contains(&q) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((m, e.rank, e.hit.label.len(), &e.hit))
+            })
+            .collect();
+        hits.sort_by_key(|h| (h.0, h.1, h.2));
+        let mut seen = HashSet::new();
+        hits.into_iter().map(|h| h.3).filter(|h| seen.insert((&h.label, &h.sub))).take(limit).cloned().collect()
+    }
+}
+
+fn build_level_idx(l: &Level, origin: [f64; 2]) -> LevelIdx {
+    let layout = Layout::new(l.size, origin);
+    let map: HashMap<Hex, u32> = l.cells.iter().enumerate().map(|(i, c)| (c.hex(), i as u32)).collect();
+    let mut borders = Vec::new();
+    let mut zone_edges = Vec::new();
+    let mut outer = Vec::new();
+    for (i, c) in l.cells.iter().enumerate() {
+        for e in 0..6u8 {
+            match map.get(&c.hex().edge_neighbor(e as usize)) {
+                None => {
+                    borders.push((i as u32, e));
+                    outer.push((i as u32, e));
+                }
+                Some(&j) => {
+                    let o = &l.cells[j as usize];
+                    if o.comune != c.comune {
+                        borders.push((i as u32, e));
+                    } else if (i as u32) < j {
+                        if let (Some(a), Some(b)) = (c.dominant_zone(), o.dominant_zone()) {
+                            if a != b {
+                                zone_edges.push((i as u32, e));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LevelIdx { layout, map, borders, zone_edges, outer }
+}
+
+fn price_domain(ds: &Dataset, tip: usize) -> (f32, f32) {
+    let mut v: Vec<f32> = ds
+        .zones
+        .iter()
+        .filter_map(|z| z.quotes.get(tip))
+        .flat_map(|s| s.iter().flatten().map(|q| q.mid()))
+        .filter(|m| *m > 0.0)
+        .collect();
+    if v.len() < 4 {
+        return (500f32.ln(), 2500f32.ln());
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    let p = |q: f32| v[((v.len() - 1) as f32 * q).round() as usize];
+    let (lo, hi) = (p(0.03), p(0.97));
+    (lo.ln(), hi.max(lo * 1.5).ln())
+}
+
+/// Colorazione "greedy" dei comuni: vicini con colori diversi, uso bilanciato della palette.
+fn color_comuni(ds: &Dataset, idx: Option<&LevelIdx>) -> Vec<Rgb> {
+    let n = ds.comuni.len();
+    let mut adj = vec![BTreeSet::new(); n];
+    if let (Some(level), Some(li)) = (ds.levels.last(), idx) {
+        for &(i, e) in &li.borders {
+            let c = &level.cells[i as usize];
+            if let Some(&j) = li.map.get(&c.hex().edge_neighbor(e as usize)) {
+                let o = level.cells[j as usize].comune as usize;
+                adj[c.comune as usize].insert(o);
+                adj[o].insert(c.comune as usize);
+            }
+        }
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&i| Reverse(adj[i].len()));
+    let mut assigned: Vec<Option<usize>> = vec![None; n];
+    let mut used = vec![0usize; CIV_COLORS.len()];
+    for i in order {
+        let taken: HashSet<usize> = adj[i].iter().filter_map(|&j| assigned[j]).collect();
+        let k = (0..CIV_COLORS.len())
+            .filter(|k| !taken.contains(k))
+            .min_by_key(|&k| (used[k], (k + i) % CIV_COLORS.len()))
+            .unwrap_or(i % CIV_COLORS.len());
+        assigned[i] = Some(k);
+        used[k] += 1;
+    }
+    assigned.into_iter().map(|k| CIV_COLORS[k.unwrap_or(0)]).collect()
+}
+
+/// Minuscolo senza accenti, per la ricerca.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ò' | 'ó' | 'ô' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'č' => 'c',
+            'š' => 's',
+            'ž' => 'z',
+            c => c,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tiny_dataset() -> Dataset {
+        let q = Quote { cmin: 800.0, cmax: 1000.0, lmin: 3.0, lmax: 4.0, stato: 0 };
+        let stats = CellStats { edi21: 10.0, edi11: 9.0, age: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], ..Default::default() };
+        let cells = vec![
+            Cell { q: 0, r: 0, comune: 0, land: 1.0, place: Some(0), zones: vec![(0, 1.0)], stats: Some(stats.clone()), ground: Ground::default() },
+            Cell { q: 1, r: 0, comune: 1, land: 1.0, place: None, zones: vec![(1, 1.0)], stats: None, ground: Ground::default() },
+        ];
+        Dataset {
+            format: FORMAT_VERSION,
+            origin: [0.0, 0.0],
+            bbox: [-1000.0, -1000.0, 2000.0, 1000.0],
+            semesters: vec![20182],
+            tipologie: vec![Tipologia { code: 20, name: "Abitazioni civili".into() }],
+            comuni: vec![
+                Comune { istat: 93037, name: "Sacile".into(), name_fur: Some("Sacîl".into()), label: [0.0, 0.0], pop21: 5000 },
+                Comune { istat: 30129, name: "Udine".into(), name_fur: Some("Udin".into()), label: [866.0, 0.0], pop21: 99000 },
+            ],
+            zones: vec![
+                OmiZone { comune: 0, code: "D1".into(), fascia: "D".into(), descr: "BORGATE CONURBATE CORNADELLA, RONCHE".into(), quotes: vec![vec![Some(q)]] },
+                OmiZone { comune: 1, code: "B1".into(), fascia: "B".into(), descr: "CENTRO".into(), quotes: vec![vec![None]] },
+            ],
+            places: vec![Place { name: "Cavolano".into(), name_fur: None, kind: 3, x: 0.0, y: 0.0, comune: 0 }],
+            levels: vec![Level { size: 500.0, cells, fog: vec![FogCell { q: 2, r: 0, ground: Ground { water: 100, ..Default::default() }, fade: 1 }] }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn camera_round_trip_and_zoom_anchor() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        let (wx, wy) = st.cam.to_world(123.0, 456.0);
+        let (sx, sy) = st.cam.to_screen(wx, wy);
+        assert!((sx - 123.0).abs() < 1e-6 && (sy - 456.0).abs() < 1e-6);
+        st.zoom_at(400.0, 300.0, 2.0);
+        let (wx2, wy2) = st.cam.to_world(400.0, 300.0);
+        let (wx1, wy1) = (st.cam.cx, st.cam.cy);
+        assert!((wx2 - wx1).abs() < 1e-6 && (wy2 - wy1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn colors_fog_and_nodata() {
+        let st = State::new(tiny_dataset(), 800.0, 600.0);
+        // Tavolozza: colori della lente, "nessun dato", 5 terreni e 5 × 3 terreni nella nebbia.
+        let n = st.palette.len() / NSHADE - 21;
+        let c = &st.cell_color[0];
+        assert!((c[0] as usize / NSHADE) < n, "cella abitata con prezzo → colore della lente");
+        assert_eq!(c[1] as usize, (n + 1 + Relief::Plain as usize) * NSHADE + FLAT_SHADE, "cella disabitata → terreno");
+        assert_eq!(st.palette.len(), (n + 1 + 5 * 4) * NSHADE);
+        assert_eq!(st.fog_color[0][0] as usize, (n + 1 + 5 + 5 + Relief::Water as usize) * NSHADE + FLAT_SHADE, "nebbia → mare, seconda fascia");
+        assert_eq!(st.comune_value_text(0), "900");
+        assert_eq!(st.comune_value_text(1), "—");
+    }
+
+    #[test]
+    fn search_finds_frazione_and_zone() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        let hits = st.search("cavolano", 5);
+        assert_eq!(hits[0].label, "Cavolano");
+        assert!(hits[0].sub.contains("Sacile"));
+        let z = st.search("borgate conurbate", 5);
+        assert!(z.iter().any(|h| h.label == "Sacile · zona D1"));
+        assert!(st.search("s", 5).is_empty());
+        st.set_lang(Lang::En);
+        assert!(st.search("borgate conurbate", 5).iter().any(|h| h.label == "Sacile · zone D1"));
+    }
+
+    #[test]
+    fn friulian_names_and_search_by_either_name() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        assert_eq!((st.comune_name(0), st.comune_upper[0].as_str()), ("Sacile", "SACILE"));
+        st.set_lang(Lang::Fur);
+        assert_eq!((st.comune_name(0), st.comune_upper[0].as_str()), ("Sacîl", "SACÎL"));
+        assert_eq!(st.place_name(0), "Cavolano", "senza nome friulano resta quello ufficiale");
+        // Si trova con tutti e due i nomi; il sottotitolo riporta quello ufficiale.
+        for q in ["sacil", "sacile"] {
+            let hits = st.search(q, 5);
+            assert_eq!(hits[0].label, "Sacîl", "{q}");
+            assert!(hits[0].sub.contains("Sacile"), "{q}");
+        }
+        assert!(st.search("cavolano", 5)[0].sub.contains("Sacîl"));
+        assert!(st.search("udin", 5).iter().any(|h| h.label == "Udin · zone B1"));
+    }
+
+    #[test]
+    fn keyboard_zoom_and_pan_compound() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        let s0 = st.cam.scale;
+        st.zoom_step(2.0, 0.0);
+        st.zoom_step(2.0, 10.0);
+        let to = st.anim.as_ref().unwrap().to;
+        assert!((to.2 / s0 - 4.0).abs() < 1e-9 || to.2 == MAX_SCALE, "i passi di zoom si sommano");
+        st.nudge(100.0, 0.0);
+        let moved = st.anim.as_ref().unwrap().to;
+        assert!((to.0 - moved.0 - 100.0 / to.2).abs() < 1e-9, "lo spostamento sposta la meta");
+        st.step_anim(1e6);
+        assert!(st.anim.is_none() && (st.cam.cx - moved.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn semester_and_type_stepping() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        st.step_sem(1);
+        assert_eq!(st.sem, 0, "un solo semestre: resta fermo");
+        st.next_tip();
+        assert_eq!(st.tip, 0, "una sola tipologia: resta ferma");
+        let gen = st.color_gen;
+        st.set_cvd(true);
+        assert!(st.color_gen != gen && st.pal().price[0] == COLORBLIND.price[0]);
+    }
+
+    #[test]
+    fn borders_between_comuni() {
+        let st = State::new(tiny_dataset(), 800.0, 600.0);
+        // Le due celle sono vicine (lato 0 di (0,0)) e di comuni diversi.
+        assert!(st.idx[0].borders.contains(&(0, 0)));
+        assert_ne!(st.comune_color[0], st.comune_color[1]);
+    }
+
+    #[test]
+    fn row_range_covers_visible_rows() {
+        let st = State::new(tiny_dataset(), 800.0, 600.0);
+        assert_eq!(st.row_ranges(0, [-5000.0, -5000.0, 5000.0, 5000.0]), (0..2, 0..1));
+        assert_eq!(st.row_ranges(0, [0.0, 90_000.0, 1.0, 99_000.0]), (2..2, 1..1));
+        assert_eq!(shade_bucket(0), FLAT_SHADE);
+        assert_eq!(shade_bucket(-100), 0);
+        assert_eq!(shade_bucket(100), NSHADE - 1);
+    }
+
+    #[test]
+    fn fold_accents() {
+        assert_eq!(fold("Città"), "citta");
+    }
+}

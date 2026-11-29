@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Icona di Cumbinin: sette esagoni con i colori della lente prezzi. -->
+  <defs>
+    <radialGradient id="sea" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#17405a"/><stop offset=".5" stop-color="#0f2a3e"/><stop offset="1" stop-color="#08121c"/></radialGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sea)"/>
+  <g stroke="#08121c" stroke-width="5" stroke-linejoin="round">
+  <polygon points="256.0,198.3 305.9,227.2 305.9,284.8 256.0,313.7 206.1,284.8 206.1,227.2" fill="#f0c043"/>
+  <polygon points="202.3,105.3 252.2,134.2 252.2,191.8 202.3,220.7 152.4,191.8 152.4,134.2" fill="#2a7f86"/>
+  <polygon points="309.7,105.3 359.6,134.2 359.6,191.8 309.7,220.7 259.8,191.8 259.8,134.2" fill="#4aa35a"/>
+  <polygon points="363.4,198.3 413.3,227.2 413.3,284.8 363.4,313.7 313.5,284.8 313.5,227.2" fill="#a9c94a"/>
+  <polygon points="309.7,291.3 359.6,320.2 359.6,377.8 309.7,406.7 259.8,377.8 259.8,320.2" fill="#e98a3a"/>
+  <polygon points="202.3,291.3 252.2,320.2 252.2,377.8 202.3,406.7 152.4,377.8 152.4,320.2" fill="#c94a4a"/>
+  <polygon points="148.6,198.3 198.5,227.2 198.5,284.8 148.6,313.7 98.7,284.8 98.7,227.2" fill="#8e2f6b"/>
+  </g>
+  <polygon points="256.0,198.3 305.9,227.2 305.9,284.8 256.0,313.7 206.1,284.8 206.1,227.2" fill="url(#shine)"/>
+  <polygon points="202.3,105.3 252.2,134.2 252.2,191.8 202.3,220.7 152.4,191.8 152.4,134.2" fill="url(#shine)"/>
+  <polygon points="309.7,105.3 359.6,134.2 359.6,191.8 309.7,220.7 259.8,191.8 259.8,134.2" fill="url(#shine)"/>
+  <polygon points="363.4,198.3 413.3,227.2 413.3,284.8 363.4,313.7 313.5,284.8 313.5,227.2" fill="url(#shine)"/>
+  <polygon points="309.7,291.3 359.6,320.2 359.6,377.8 309.7,406.7 259.8,377.8 259.8,320.2" fill="url(#shine)"/>
+  <polygon points="202.3,291.3 252.2,320.2 252.2,377.8 202.3,406.7 152.4,377.8 152.4,320.2" fill="url(#shine)"/>
+  <polygon points="148.6,198.3 198.5,227.2 198.5,284.8 148.6,313.7 98.7,284.8 98.7,227.2" fill="url(#shine)"/>
+</svg>

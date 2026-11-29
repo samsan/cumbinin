@@ -1,0 +1,4 @@
+# rustup installa da sé il toolchain stabile e il target WebAssembly al primo `cargo`.
+[toolchain]
+channel = "stable"
+targets = ["wasm32-unknown-unknown"]

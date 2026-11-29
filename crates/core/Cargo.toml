@@ -1,0 +1,11 @@
+[package]
+name = "cumbinin-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Modello dati, griglia esagonale e proiezione condivisi tra pipeline e app wasm"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+miniz_oxide = "0.9"

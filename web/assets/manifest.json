@@ -1,0 +1,123 @@
+{
+  "built_at": "2026-11-29T11:00:32Z",
+  "bytes": 1896929,
+  "comuni": 215,
+  "format": 4,
+  "levels": [
+    {
+      "cells": 241,
+      "size_m": 4000.0
+    },
+    {
+      "cells": 1506,
+      "size_m": 1500.0
+    },
+    {
+      "cells": 12632,
+      "size_m": 500.0
+    },
+    {
+      "cells": 77274,
+      "size_m": 200.0
+    }
+  ],
+  "places": 3064,
+  "semesters": [
+    "2016/1",
+    "2016/2",
+    "2017/1",
+    "2017/2",
+    "2018/1",
+    "2018/2",
+    "2019/1",
+    "2019/2",
+    "2020/1",
+    "2020/2",
+    "2021/1",
+    "2021/2",
+    "2022/1",
+    "2022/2",
+    "2023/1",
+    "2023/2",
+    "2024/1",
+    "2024/2",
+    "2025/1",
+    "2025/2",
+    "2026/1"
+  ],
+  "sources": [
+    {
+      "attribution": "ISTAT",
+      "id": "istat_sezioni_2021",
+      "license": "CC BY 4.0",
+      "name": "ISTAT – Basi territoriali 2021: sezioni di censimento FVG (popolazione, abitazioni, edifici residenziali, località)",
+      "url": "https://www.istat.it/notizia/basi-territoriali-e-variabili-censuarie/",
+      "version": "Tue, 15 Apr 2025 08:52:40 GMT"
+    },
+    {
+      "attribution": "ISTAT",
+      "id": "istat_sezioni_2011",
+      "license": "CC BY 4.0",
+      "name": "ISTAT – Basi territoriali 2011: sezioni di censimento FVG",
+      "url": "https://www.istat.it/notizia/basi-territoriali-e-variabili-censuarie/",
+      "version": "Mon, 29 Aug 2022 17:56:38 GMT"
+    },
+    {
+      "attribution": "ISTAT",
+      "id": "istat_variabili_2011",
+      "license": "CC BY 4.0",
+      "name": "ISTAT – Variabili censuarie 2011 per sezione (edifici per epoca e stato di conservazione)",
+      "url": "https://www.istat.it/notizia/basi-territoriali-e-variabili-censuarie/",
+      "version": "Mon, 29 Aug 2022 18:00:38 GMT"
+    },
+    {
+      "attribution": "ISTAT",
+      "id": "istat_comuni",
+      "license": "CC BY 4.0",
+      "name": "ISTAT – Elenco dei comuni italiani",
+      "url": "https://www.istat.it/classificazione/codici-dei-comuni-delle-province-e-delle-regioni/",
+      "version": "Fri, 26 Jan 2024 10:33:36 GMT"
+    },
+    {
+      "attribution": "© OpenStreetMap contributors",
+      "id": "osm_places",
+      "license": "ODbL 1.0",
+      "name": "OpenStreetMap – nomi di frazioni, borghi e quartieri, anche in friulano",
+      "url": "https://www.openstreetmap.org/copyright",
+      "version": "scaricato 2026-11-29"
+    },
+    {
+      "attribution": "Copernicus DEM © DLR e.V. 2010-2014 e © Airbus Defence and Space GmbH 2014-2018, fornito da COPERNICUS (Unione europea ed ESA)",
+      "id": "copernicus_dem",
+      "license": "Licenza Copernicus DEM GLO-90 (uso libero e gratuito)",
+      "name": "Copernicus DEM GLO-90 – modello digitale di elevazione (rilievo della mappa e delle terre vicine)",
+      "url": "https://registry.opendata.aws/copernicus-dem/",
+      "version": "Mon, 09 May 2022 13:02:06 GMT"
+    },
+    {
+      "attribution": "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+      "id": "esa_worldcover",
+      "license": "CC BY 4.0",
+      "name": "ESA WorldCover 2021 – copertura del suolo 10 m (acque: laguna, laghi, fiumi)",
+      "url": "https://esa-worldcover.org/",
+      "version": "Wed, 26 Oct 2022 12:52:15 GMT"
+    },
+    {
+      "attribution": "Agenzia delle Entrate – OMI",
+      "id": "omi_mirror",
+      "license": "CC BY 4.0",
+      "name": "OMI – quotazioni 2016/1–2018/2 e perimetri FVG 2018/2 (file originali, mirror ondata)",
+      "url": "https://github.com/ondata/quotazioni-immobiliari-agenzia-entrate",
+      "version": "quotazioni 2016/1–2018/2"
+    },
+    {
+      "attribution": "Agenzia delle Entrate – OMI",
+      "id": "omi_inbox",
+      "license": "CC BY 4.0",
+      "name": "OMI – quotazioni e perimetri ufficiali (download manuale dall'area riservata)",
+      "url": "https://www.agenziaentrate.gov.it/portale/schede/fabbricatiterreni/omi/forniture-dati-omi",
+      "version": "quotazioni 2019/1–2026/1; perimetri 2026/1"
+    }
+  ],
+  "zones": 724
+}

@@ -1,0 +1,44 @@
+# Pubblica l'app su GitHub Pages a ogni push su main (o a mano: Actions → Pages → Run workflow).
+# Da attivare una volta sola nel repository: Settings → Pages → Source: GitHub Actions.
+# Il dataset web/assets/fvg.bin è versionato, quindi qui si compila solo l'app (niente pipeline).
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Un rilascio alla volta; quello in corso arriva in fondo anche se nel frattempo arriva un push.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust e wasm-bindgen-cli
+        run: |
+          rustup toolchain install   # versione e target da rust-toolchain.toml
+          # Stessa versione del crate wasm-bindgen in Cargo.lock (build-web.sh la controlla).
+          cargo install wasm-bindgen-cli --locked --version "$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)"
+      - run: ./scripts/build-web.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

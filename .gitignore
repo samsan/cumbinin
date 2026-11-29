@@ -1,0 +1,38 @@
+# Compilazione
+/target
+/dist
+**/*.rs.bk
+
+# Dati scaricati e intermedi (si rifanno con `cumbinin-data fetch` / `build`).
+# web/assets/fvg.bin invece è versionato: chi clona può lanciare l'app senza la pipeline.
+/data/raw
+/data/build
+/data/reports
+# File OMI scaricati a mano: il nome dei file dell'area riservata contiene il codice fiscale.
+/data/inbox/**
+!/data/inbox/**/
+!/data/inbox/**/.gitkeep
+# ...e per sicurezza ovunque finiscano (QIP<richiesta>_<codice fiscale>.zip).
+QIP*
+
+# Segreti e log locali
+.env
+.env.*
+*.log
+
+# Editor, sistema operativo, impostazioni locali
+.DS_Store
+Thumbs.db
+desktop.ini
+.directory
+.Trash-*
+*~
+*.swp
+*.bak
+*.orig
+.idea/
+.vscode/
+.claude/settings.local.json
+
+# Note di lavoro locali
+/project_mental_model.md

@@ -1,0 +1,217 @@
+{
+  "omi_latest_published": 20261,
+  "checked_at": "2026-11-29T10:21:03Z",
+  "sources": {
+    "copernicus_dem": {
+      "N45E012.tif": {
+        "url": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N45_00_E012_00_DEM/Copernicus_DSM_COG_30_N45_00_E012_00_DEM.tif",
+        "etag": "\"66eae8e270a130d492b68b9e4629b8c4\"",
+        "last_modified": "Mon, 09 May 2022 13:02:06 GMT",
+        "sha256": "9adf78772a8601d57f8562aa0d6dec84a400d941f467f2ebcc096bb6a2c8b073",
+        "bytes": 3751349,
+        "fetched_at": "2026-11-28T14:21:24Z"
+      },
+      "N45E013.tif": {
+        "url": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N45_00_E013_00_DEM/Copernicus_DSM_COG_30_N45_00_E013_00_DEM.tif",
+        "etag": "\"79770c167ed896a9871649d2a4b8b3de\"",
+        "last_modified": "Mon, 09 May 2022 13:02:06 GMT",
+        "sha256": "c9265edc17c3c6454cadcb41a724ae80306ff73af5d744bedbdfc0d5701a8bf2",
+        "bytes": 3213925,
+        "fetched_at": "2026-11-28T14:21:25Z"
+      },
+      "N45E014.tif": {
+        "url": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N45_00_E014_00_DEM/Copernicus_DSM_COG_30_N45_00_E014_00_DEM.tif",
+        "etag": "\"f1d8c4dbbc3f70d326cea9dcb2ae580f\"",
+        "last_modified": "Mon, 09 May 2022 13:02:06 GMT",
+        "sha256": "9aacd75eed63b51457ebcf27cd1ada01322b627e417499938a842a3695e62044",
+        "bytes": 4883037,
+        "fetched_at": "2026-11-28T18:25:43Z"
+      },
+      "N46E012.tif": {
+        "url": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N46_00_E012_00_DEM/Copernicus_DSM_COG_30_N46_00_E012_00_DEM.tif",
+        "etag": "\"e9d3d13b18f697df2fed320397113989\"",
+        "last_modified": "Mon, 09 May 2022 13:02:48 GMT",
+        "sha256": "da3d8d471b8fbf7fffdd80cf157e5f405fb396105aee1401766c60658c69d431",
+        "bytes": 5337700,
+        "fetched_at": "2026-11-28T14:21:26Z"
+      },
+      "N46E013.tif": {
+        "url": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N46_00_E013_00_DEM/Copernicus_DSM_COG_30_N46_00_E013_00_DEM.tif",
+        "etag": "\"106174102a6fe924fa22d733f23e39bd\"",
+        "last_modified": "Mon, 09 May 2022 13:02:48 GMT",
+        "sha256": "e45877090957632144376559bd96960a9b8d94cf8204e33279b03a7abf20f5d6",
+        "bytes": 5369136,
+        "fetched_at": "2026-11-28T14:21:26Z"
+      },
+      "N46E014.tif": {
+        "url": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N46_00_E014_00_DEM/Copernicus_DSM_COG_30_N46_00_E014_00_DEM.tif",
+        "etag": "\"192ed1e4385a5fcec2b0d121f04d54b4\"",
+        "last_modified": "Mon, 09 May 2022 13:02:48 GMT",
+        "sha256": "befd104b7bdfd2f7ca39445f823776730d8d6bcc6122054dde03d247194a3bae",
+        "bytes": 5360415,
+        "fetched_at": "2026-11-28T18:25:44Z"
+      }
+    },
+    "esa_worldcover": {
+      "N45E012.tif": {
+        "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N45E012_Map.tif",
+        "etag": "\"0ebbe0eab539119f290e0d18b498049b-11\"",
+        "last_modified": "Wed, 26 Oct 2022 12:52:15 GMT",
+        "sha256": "80f665ce258f470e3d18facf5842f3451c5d66e7010d130bc2d3b1e387f8b7b4",
+        "bytes": 85040674,
+        "fetched_at": "2026-11-28T14:21:44Z"
+      }
+    },
+    "istat_comuni": {
+      "Elenco-comuni-italiani.csv": {
+        "url": "https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.csv",
+        "etag": "\"65b38a82-1131bb:dtagent10349261020121938M1rm:dtagent10349261020121938M1rm\"",
+        "last_modified": "Fri, 26 Jan 2024 10:33:36 GMT",
+        "sha256": "57eaf945182fc64fa05f80f1a5fb2a84cff55ebde2af6e3947a731776e7809e0",
+        "bytes": 1126843,
+        "fetched_at": "2026-11-28T13:16:56Z"
+      }
+    },
+    "istat_sezioni_2011": {
+      "R06_11_WGS84.zip": {
+        "url": "https://www.istat.it/storage/cartografia/basi_territoriali/WGS_84_UTM/2011/R06_11_WGS84.zip",
+        "etag": "\"630cfdd6-b317f3\"",
+        "last_modified": "Mon, 29 Aug 2022 17:56:38 GMT",
+        "sha256": "1ec17941ffb38b8c3f4f95d9e12f7dd28bc917937ccc8e191475e92c752b872a",
+        "bytes": 11737075,
+        "fetched_at": "2026-11-28T13:16:35Z"
+      }
+    },
+    "istat_sezioni_2021": {
+      "R06_21.zip": {
+        "url": "https://www.istat.it/storage/cartografia/basi_territoriali/2021/R06_21.zip",
+        "etag": "\"67fe1e58-f85381\"",
+        "last_modified": "Tue, 15 Apr 2025 08:52:40 GMT",
+        "sha256": "fdcf0045578181f6b3bf21cd6dbc58da4e6e2d8a8545f1a3cd646455d9689cfa",
+        "bytes": 16274305,
+        "fetched_at": "2026-11-28T13:16:30Z"
+      }
+    },
+    "istat_variabili_2011": {
+      "dati-cpa_2011.zip": {
+        "url": "https://www.istat.it/storage/cartografia/variabili-censuarie/dati-cpa_2011.zip",
+        "etag": "\"630cfec6-32036e0\"",
+        "last_modified": "Mon, 29 Aug 2022 18:00:38 GMT",
+        "sha256": "c62af5f6cddf59623e59a4cc44b8df7e39e3f729cc19b2d720c2596886af9bcd",
+        "bytes": 52442848,
+        "fetched_at": "2026-11-28T13:16:55Z"
+      }
+    },
+    "omi_mirror": {
+      "2016-1.zip": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/rawData/2016-1.zip",
+        "etag": "W/\"be103f83874550546b914a60df5b7124c9dc0c913f92f3ff8d3d63352138e228\"",
+        "last_modified": null,
+        "sha256": "81b1f9c20d3779980ba02a09f96bbb11861042743081f786d3852e3977255549",
+        "bytes": 2084547,
+        "fetched_at": "2026-11-28T13:17:33Z"
+      },
+      "2016-2.zip": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/rawData/2016-2.zip",
+        "etag": "W/\"9c8d8b28ba2e762879db6c4791f36603a2fa30f8437db402ee9f8c6b394b6af0\"",
+        "last_modified": null,
+        "sha256": "85f0c476d815899eff2e80cd507d4d029f9a189902e0facc67aa35ebc48ac9b8",
+        "bytes": 2084044,
+        "fetched_at": "2026-11-28T13:17:34Z"
+      },
+      "2017-1.zip": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/rawData/2017-1.zip",
+        "etag": "W/\"571a459424280c7b2b0f79cd31b078127207dbe9b15891a062085db2a4660400\"",
+        "last_modified": null,
+        "sha256": "cd937b30ffc46ca8fc12f03567e676119ec524f758271c11986193f449b36d9b",
+        "bytes": 2086598,
+        "fetched_at": "2026-11-28T13:17:35Z"
+      },
+      "2017-2.zip": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/rawData/2017-2.zip",
+        "etag": "W/\"21b4040c532ef69ece6d4fbd2a2c0cfb835f4abde3816b6fa78dc0475dc017c7\"",
+        "last_modified": null,
+        "sha256": "ad046305a65a605b14ec86e13b14ecf75b46462dd52601c325ed92cdcf40d1dd",
+        "bytes": 2092834,
+        "fetched_at": "2026-11-28T13:17:36Z"
+      },
+      "2018-1.zip": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/rawData/2018-1.zip",
+        "etag": "W/\"31406cbeb1c85b05d5643f2e79495a0b0149ca4c994533bcf2cf1192ca331435\"",
+        "last_modified": null,
+        "sha256": "89d293e508c0d985f5922dd894be2c1b434aa3160219a2a55a899e41f9b9c3f0",
+        "bytes": 2089882,
+        "fetched_at": "2026-11-28T13:17:37Z"
+      },
+      "2018-2.zip": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/rawData/2018-2.zip",
+        "etag": "W/\"0abe1a2e99cbe9123e3a7dd4125505790e2d790f3dbf872aaf3920fd1e9aed97\"",
+        "last_modified": null,
+        "sha256": "8ee148a5fb5a5c735a655338bd8bee4823588407b9ca7df53b305beb132dfc43",
+        "bytes": 2090953,
+        "fetched_at": "2026-11-28T13:17:38Z"
+      },
+      "perimetri_GO_2018-2.kmz": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/kmz/Provincia%2520di%2520GORIZIA%25202018-2.kmz",
+        "etag": "W/\"3e1ab759c6418cdf8116109cb2d2b08d3e7e0b28089701d94cdd04c89bea1132\"",
+        "last_modified": null,
+        "sha256": "a0f0ca79325af2e2dcadc6c00786adf704010266760a7e981990f1ff2a9d0c5b",
+        "bytes": 276879,
+        "fetched_at": "2026-11-28T18:25:46Z"
+      },
+      "perimetri_PN_2018-2.kmz": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/kmz/Provincia%2520di%2520PORDENONE%25202018-2.kmz",
+        "etag": "W/\"876e1c277de235b16eea2f24fadbd21d2a5d6b62281f75997bc9385d20b336c1\"",
+        "last_modified": null,
+        "sha256": "db237df0f8cb04d539d682cb321e4c3dfe681de64242cc542e9e4b40c7f8d860",
+        "bytes": 786304,
+        "fetched_at": "2026-11-28T18:25:47Z"
+      },
+      "perimetri_TS_2018-2.kmz": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/kmz/Provincia%2520di%2520TRIESTE%25202018-2.kmz",
+        "etag": "W/\"7e841d2649681fd8198091b8c67be70b33a6def8b8781f38ffce508fede48bc6\"",
+        "last_modified": null,
+        "sha256": "9e0891d7a3df814872cb83bc565f8b399fa80b4b63deb8873a3be4aff813718b",
+        "bytes": 161686,
+        "fetched_at": "2026-11-28T18:25:47Z"
+      },
+      "perimetri_UD_2018-2.kmz": {
+        "url": "https://raw.githubusercontent.com/ondata/quotazioni-immobiliari-agenzia-entrate/master/kmz/Provincia%2520di%2520UDINE%25202018-2.kmz",
+        "etag": "W/\"769f023d042eef45d8b8474ffe32e9276c769990e41fd6194a63c033026f0b8b\"",
+        "last_modified": null,
+        "sha256": "be832639c378a5999bf135d8add35bbbfe10606431ed5f7c3736c45a25b602c3",
+        "bytes": 1733143,
+        "fetched_at": "2026-11-28T13:17:38Z"
+      }
+    },
+    "osm_places": {
+      "places.json": {
+        "url": "https://overpass-api.de/api/interpreter",
+        "etag": null,
+        "last_modified": null,
+        "sha256": "2baae143002c42014694926ed345237be81b96611b911c07a9db01ace52a872d",
+        "bytes": 1159461,
+        "fetched_at": "2026-11-29T10:57:49Z"
+      }
+    }
+  },
+  "inbox_ingested": [
+    "0748a17f6a083c15f8c2ab71d80cd45d8936c71dd05e970f9971a937461a868c",
+    "12d5b8996e4af3122adf66e59b36b2be8364f6fb3eb000642986f281158c167e",
+    "20e8c2cb3a60310f3d71d94c4cebb94ee8e11dfc54624fbddc006da5027475d5",
+    "2d2966907e1fd7cdd2720ca0d6549e011d415a563c257d76f2d506368781c5ca",
+    "3732831cca981cbbcec584dc46c3b4ce6f52601a3d2a4d5da6bc581a0e5a94d5",
+    "40b1c0d329980c2d2b18a1ed7a59c12be8174c3c92f7210bac99d93dac96cfcf",
+    "56e686480c19c55d97bfad33b68c62ccd24a82a1bf6d37ceb725bca9bbb36ec4",
+    "5e592306a294785c2f1aa6b4b3ed83e1ef13fc4ba7fe14b04e98379851b1831e",
+    "6067aca1869a6d8e1259fab0ebf5865ba490eec52d2a63046413c7aec4ab8fde",
+    "620342dc77150f55bad7755215d33158de4574d6eedacc199fbd5cc82a394db5",
+    "679e6e9833c030ec4037c92e104c9a54d1bc7ae7d9a2a696fa93abbbb4af8649",
+    "7875f32c8516a54093b33f1097f6ca4feea054b56bd532c5e1bec00d60cca857",
+    "79ccc0c4aafab0838aaa2feaeacf881793f7c2a14566b49ef26552c452692bd5",
+    "b309b4ab589cc6fd4a450bf032927f1d39ee1be72dd070790cb6b90b3024459e",
+    "c1c97e44a72568fe4e5c068d48e3227dd45ae199fa3a01d4527e049261eef347",
+    "d76786cc8559a057daac965c5e9fff1bbad7b4733c2c7c90bae1d09697ff4f46",
+    "e8d6f0070af54852a834aa7bd4957ed42b80d1be9f14e6eaee731b287493aa8a"
+  ]
+}
