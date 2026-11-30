@@ -2,7 +2,7 @@
 
 *Ispirato a un [post di Andrej Karpathy](https://x.com/karpathy/status/2125779541952246039).*
 
-Cerchi casa? Mappa in stile *Civilization*, del mercato della casa in **Friuli Venezia Giulia**.
+Cerchi casa da comprare / affittare? Mappa del mercato della casa in Friuli Venezia Giulia.
 
 Per ogni area mostra:
 
