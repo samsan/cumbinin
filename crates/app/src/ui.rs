@@ -7,7 +7,7 @@ use cumbinin_core::model::*;
 
 use crate::fmt::{self, esc};
 use crate::i18n::{fill, T};
-use crate::state::{Lens, State, RECENT_MAX};
+use crate::state::{unchanged_since, Lens, State, RECENT_MAX, STALE_SEMESTERS};
 
 /// Nome breve, nome completo e spiegazione della tipologia `i` del dataset.
 pub fn tip_texts<'a>(st: &'a State, i: usize) -> (&'a str, &'a str, &'a str) {
@@ -68,6 +68,13 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
                 fill(t.stato, &[t.stati.get(pv.stato as usize).copied().unwrap_or(t.stati[0])]),
                 sem
             ));
+            // Molte quotazioni OMI restano identiche per anni: lo si dice subito sotto il valore.
+            if let Some(s0) = unchanged_since(&series, st.sem).filter(|s0| st.sem - s0 >= STALE_SEMESTERS) {
+                let year = (ds.semesters[s0] / 10).to_string();
+                // Se prima non c'è nessun dato, la revisione può essere più vecchia dei nostri dati.
+                let year = if series[..s0].iter().all(Option::is_none) { fill(t.or_earlier, &[&year]) } else { year };
+                h.push_str(&format!("<div class=\"stale\" role=\"note\">{}</div>", fill(t.stale, &[&year])));
+            }
             let other = c.value(ds, if rent_section { Market::Sale } else { Market::Rent }, st.tip, st.sem);
             if let Some(o) = other {
                 let (sale, rent) = if rent_section { (o.mid, pv.mid) } else { (pv.mid, o.mid) };

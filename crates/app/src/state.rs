@@ -138,6 +138,8 @@ pub struct State {
 }
 
 pub const RECENT_MAX: f32 = 0.30;
+/// Da quanti semestri un valore OMI deve restare identico perché il pannello lo segnali come non recente.
+pub const STALE_SEMESTERS: usize = 4;
 /// Zoom massimo, in pixel per metro.
 pub const MAX_SCALE: f64 = 0.8;
 /// Quanto la nebbia attorno all'area sfuma il terreno verso il mare, per distanza.
@@ -751,6 +753,22 @@ fn default_domain(market: Market) -> (f32, f32) {
     }
 }
 
+/// Primo semestre da cui la serie (min, medio, max) resta uguale fino a `sel`; i semestri
+/// senza dato non interrompono il tratto. `None` se a `sel` non c'è un valore.
+pub fn unchanged_since(series: &[Option<(f32, f32, f32)>], sel: usize) -> Option<usize> {
+    let cur = (*series.get(sel)?)?;
+    let same = |v: (f32, f32, f32)| (v.0 - cur.0).abs() <= cur.0 * 1e-3 && (v.2 - cur.2).abs() <= cur.2 * 1e-3;
+    let mut start = sel;
+    for s in (0..sel).rev() {
+        match series[s] {
+            None => continue,
+            Some(v) if same(v) => start = s,
+            Some(_) => break,
+        }
+    }
+    Some(start)
+}
+
 /// Scala colori su tutti i semestri: lo stesso colore vuol dire lo stesso valore in ogni semestre.
 fn price_domain(ds: &Dataset, market: Market, tip: usize) -> (f32, f32) {
     let mut v: Vec<f32> = ds
@@ -901,6 +919,15 @@ mod tests {
         assert_eq!(st.price_series(0, 0), vec![Some((3.0, 3.5, 4.0))]);
         st.set_market(Market::Sale);
         assert_eq!(st.comune_value_text(0), "900");
+    }
+
+    #[test]
+    fn unchanged_since_finds_last_revision() {
+        let (a, b) = (Some((2.9, 3.6, 4.3)), Some((3.0, 3.7, 4.4)));
+        assert_eq!(unchanged_since(&[b, a, None, a, a], 4), Some(1), "i buchi non interrompono");
+        assert_eq!(unchanged_since(&[a, a, a], 2), Some(0));
+        assert_eq!(unchanged_since(&[a, a, b], 2), Some(2), "appena rivisto");
+        assert_eq!(unchanged_since(&[a, None], 1), None);
     }
 
     #[test]
