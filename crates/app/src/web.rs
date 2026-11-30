@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    CanvasRenderingContext2d, Document, Element, Event, EventTarget, HtmlCanvasElement, HtmlElement, HtmlInputElement,
+    CanvasRenderingContext2d, Document, Element, Event, EventTarget, HtmlCanvasElement, HtmlElement, HtmlImageElement, HtmlInputElement,
     KeyboardEvent, MouseEvent, PointerEvent, Response, WheelEvent,
 };
 
@@ -50,6 +50,15 @@ thread_local! {
 const LANG_KEY: &str = "cumbinin.lang";
 const CVD_KEY: &str = "cumbinin.cvd";
 const LEGEND_KEY: &str = "cumbinin.legend";
+
+/// Bandiere sui banner, per codice ISTAT del comune: solo i capoluoghi delle ex province e solo
+/// perché documentate (fonti e licenze in `web/flags/LICENZE.txt` e nella finestra Fonti).
+const FLAGS: [(u32, &str); 4] = [
+    (30129, "flags/udine.svg"),
+    (32006, "flags/trieste.png"),
+    (31007, "flags/gorizia.png"),
+    (93033, "flags/pordenone.svg"),
+];
 
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.borrow_mut().as_mut().map(f))
@@ -113,6 +122,20 @@ fn on<E: JsCast + 'static>(target: &EventTarget, ev: &str, mut f: impl FnMut(E) 
 
 fn on_click(id: &str, f: impl FnMut(MouseEvent) + 'static) {
     on::<MouseEvent>(&el(id).into(), "click", f);
+}
+
+/// Scarica le bandiere; appena una è pronta la mappa si ridisegna col cerchio sul banner.
+fn load_flags() {
+    for (istat, src) in FLAGS {
+        let Some(ci) = with_app(|a| a.st.ds.comuni.iter().position(|c| c.istat == istat)).flatten() else { continue };
+        let Ok(img) = HtmlImageElement::new() else { continue };
+        on::<Event>(img.as_ref(), "load", |_| {
+            with_app(|a| a.renderer.invalidate());
+            request_frame();
+        });
+        img.set_src(src);
+        with_app(|a| a.renderer.set_flag(ci, img));
+    }
 }
 
 fn now() -> f64 {
@@ -232,6 +255,7 @@ async fn boot() -> Result<(), JsValue> {
         })
     });
     RAF.with(|r| *r.borrow_mut() = Some(Closure::new(frame)));
+    load_flags();
     with_app(apply_lang);
     resize();
     attach_events();

@@ -18,6 +18,10 @@ const SHELL = [
   'manifest.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',
+  'flags/udine.svg',
+  'flags/trieste.png',
+  'flags/gorizia.png',
+  'flags/pordenone.svg',
 ];
 
 self.addEventListener('install', (e) => {

@@ -29,5 +29,5 @@ wasm-bindgen --target web --no-typescript --out-dir dist/pkg \
 if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Os -o dist/pkg/cumbinin_app_bg.wasm dist/pkg/cumbinin_app_bg.wasm
 fi
-cp -r web/index.html web/style.css web/manifest.webmanifest web/sw.js web/fonts web/icons web/assets dist/
+cp -r web/index.html web/style.css web/manifest.webmanifest web/sw.js web/fonts web/icons web/assets web/flags dist/
 echo "Sito pronto in dist/ ($(du -sh dist | cut -f1)). Avvia con: scripts/serve.sh"

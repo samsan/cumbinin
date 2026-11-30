@@ -162,6 +162,10 @@ pub struct T {
 
     pub built_on: &'static str,
     pub license: &'static str,
+    /// Bandiere sui banner: titolo, fonti del disegno, autori e licenze (HTML con link).
+    pub flags_src: &'static str,
+    pub flags_basis: &'static str,
+    pub flags_art: &'static str,
 
     pub s_capoluogo: &'static str,
     pub s_locality: &'static str,
@@ -284,6 +288,9 @@ pub static IT: T = T {
 
     built_on: "Dataset generato il {}.",
     license: "licenza",
+    flags_src: "Bandiere di Udine, Trieste, Gorizia e Pordenone",
+    flags_basis: "Statuto del Comune di Udine, art. 3 · Centro Italiano Studi Vessillologici, «Vexilla Italica» 1977",
+    flags_art: "Disegni: Udine e Pordenone di Cumbinin; Trieste dallo <a href=\"https://commons.wikimedia.org/wiki/File:Trieste-Stemma.svg\" target=\"_blank\" rel=\"noopener\">stemma</a> di Neq00 (CC0) e SajoR (CC BY-SA 2.5); Gorizia dalla <a href=\"https://commons.wikimedia.org/wiki/File:Flag_of_Gorizia.svg\" target=\"_blank\" rel=\"noopener\">bandiera</a> di Ddurbmonnejg e MostEpic (CC BY-SA 4.0), Wikimedia Commons. Ritagli a cerchio: <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY-SA 4.0</a>.",
 
     s_capoluogo: "Capoluogo",
     s_locality: "Località · {}",
@@ -405,6 +412,9 @@ pub static FUR: T = T {
 
     built_on: "Dâts preparâts ai {}.",
     license: "licence",
+    flags_src: "Bandieris di Udin, Triest, Gurize e Pordenon",
+    flags_basis: "Statût dal Comun di Udin, art. 3 · Centro Italiano Studi Vessillologici, «Vexilla Italica» 1977",
+    flags_art: "Dissens: Udin e Pordenon di Cumbinin; Triest de <a href=\"https://commons.wikimedia.org/wiki/File:Trieste-Stemma.svg\" target=\"_blank\" rel=\"noopener\">steme</a> di Neq00 (CC0) e SajoR (CC BY-SA 2.5); Gurize de <a href=\"https://commons.wikimedia.org/wiki/File:Flag_of_Gorizia.svg\" target=\"_blank\" rel=\"noopener\">bandiere</a> di Ddurbmonnejg e MostEpic (CC BY-SA 4.0), Wikimedia Commons. Ritais a cercli: <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY-SA 4.0</a>.",
 
     s_capoluogo: "Capolûc",
     s_locality: "Localitât · {}",
@@ -526,6 +536,9 @@ pub static EN: T = T {
 
     built_on: "Dataset built on {}.",
     license: "licence",
+    flags_src: "Flags of Udine, Trieste, Gorizia and Pordenone",
+    flags_basis: "Statute of the Comune of Udine, art. 3 · Centro Italiano Studi Vessillologici, «Vexilla Italica» 1977",
+    flags_art: "Drawings: Udine and Pordenone by Cumbinin; Trieste from the <a href=\"https://commons.wikimedia.org/wiki/File:Trieste-Stemma.svg\" target=\"_blank\" rel=\"noopener\">coat of arms</a> by Neq00 (CC0) and SajoR (CC BY-SA 2.5); Gorizia from the <a href=\"https://commons.wikimedia.org/wiki/File:Flag_of_Gorizia.svg\" target=\"_blank\" rel=\"noopener\">flag</a> by Ddurbmonnejg and MostEpic (CC BY-SA 4.0), Wikimedia Commons. Circle crops: <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY-SA 4.0</a>.",
 
     s_capoluogo: "Main town",
     s_locality: "Locality · {}",

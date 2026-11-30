@@ -32,6 +32,7 @@ features = [
   "EventTarget",
   "HtmlCanvasElement",
   "HtmlElement",
+  "HtmlImageElement",
   "HtmlInputElement",
   "KeyboardEvent",
   "Location",

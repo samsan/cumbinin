@@ -1,0 +1,24 @@
+Bandiere dei comuni sui banner della mappa: solo i capoluoghi delle ex province, e solo
+perché documentate. Nessun disegno è inventato: dove la fonte manca, la bandiera non c'è.
+
+udine.svg      Disegno di Cumbinin dallo Statuto del Comune di Udine, art. 3, c. 3:
+               «drappo partito di nero e bianco, col nero rivolto verso l'asta».
+               Anche in: Centro Italiano Studi Vessillologici (CISV), «Vexilla Italica» 2-3, 1977.
+
+pordenone.svg  Disegno di Cumbinin: rosso, bianco e rosso in tre pali uguali, la bandiera del
+               Comune catalogata dal CISV («Vexilla Italica» 2-3, 1977).
+
+trieste.png    Alabarda d'argento in campo rosso: lo stemma dello Statuto del Comune di Trieste,
+               art. 4; la bandiera del Comune catalogata dal CISV («Vexilla Italica» 2-3, 1977).
+               Ritaglio circolare di https://commons.wikimedia.org/wiki/File:Trieste-Stemma.svg
+               (Neq00, CC0), che riprende
+               https://commons.wikimedia.org/wiki/File:Coat_of_arms_of_Giampaolo_Crepaldi.svg
+               (SajoR, CC BY-SA 2.5). Questo ritaglio è distribuito con licenza CC BY-SA 4.0.
+
+gorizia.png    Ritaglio circolare di https://commons.wikimedia.org/wiki/File:Flag_of_Gorizia.svg
+               (Ddurbmonnejg, CC BY-SA 4.0), che riprende
+               https://commons.wikimedia.org/wiki/File:Gorizia-Stemma2.svg (MostEpic, CC BY-SA 4.0):
+               la bandiera del Comune catalogata dal CISV («Vexilla Italica» 1, 1977), azzurra con lo
+               stemma dello Statuto del Comune di Gorizia, art. 2. Distribuito con licenza CC BY-SA 4.0.
+
+Licenza CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/

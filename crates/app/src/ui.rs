@@ -228,6 +228,10 @@ pub fn info_html(st: &State) -> String {
             if s.url.is_empty() { String::new() } else { format!("<br><a href=\"{0}\" target=\"_blank\" rel=\"noopener\">{0}</a>", esc(&s.url)) }
         ));
     }
+    h.push_str(&format!(
+        "<li><b>{}</b><br><span class=\"muted\">{}</span><br><span class=\"muted\">{}</span></li>",
+        t.flags_src, t.flags_basis, t.flags_art
+    ));
     h.push_str("</ul>");
     h
 }

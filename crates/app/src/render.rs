@@ -16,7 +16,7 @@ use cumbinin_core::color::Rgb;
 use cumbinin_core::hex::{Hex, CORNER_UNIT};
 use cumbinin_core::model::Relief;
 use wasm_bindgen::{JsCast, JsValue};
-use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement};
+use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement, HtmlImageElement};
 
 use crate::state::{Camera, Lens, State};
 
@@ -84,6 +84,7 @@ struct Banner {
     sx: f64,
     sy: f64,
     val: String,
+    flag: bool,
 }
 
 /// Stato del disegno tra un frame e l'altro: buffer della mappa e misure dei testi.
@@ -98,6 +99,8 @@ pub struct Renderer {
     last_move: f64,
     name_w: Vec<f64>,
     place_w: Vec<f64>,
+    /// Bandiere per indice del comune (solo quelle documentate, vedi `web.rs`).
+    flags: Vec<Option<HtmlImageElement>>,
 }
 
 impl Renderer {
@@ -115,7 +118,15 @@ impl Renderer {
             last_move: 0.0,
             name_w: Vec::new(),
             place_w: Vec::new(),
+            flags: Vec::new(),
         })
+    }
+
+    pub fn set_flag(&mut self, ci: usize, img: HtmlImageElement) {
+        if self.flags.len() <= ci {
+            self.flags.resize(ci + 1, None);
+        }
+        self.flags[ci] = Some(img);
     }
 
     /// Da chiamare quando cambiano i font o il canvas viene svuotato (ridimensionamento).
@@ -418,14 +429,16 @@ impl Renderer {
             }
             let val = st.comune_value_text(ci);
             let cap_w = text_w(ctx, &val) + 12.0;
-            let w = cap_w + self.name_w[ci] + 14.0;
+            // La bandiera, dove c'è, chiude il banner a destra come la capsula del valore a sinistra.
+            let flag = self.flags.get(ci).is_some_and(|f| f.is_some());
+            let w = cap_w + self.name_w[ci] + 14.0 + if flag { h - 2.0 } else { 0.0 };
             let (x0, y0) = (sx - w / 2.0, sy - h - 9.0);
             let rect = Rect { x0, y0, x1: x0 + w, y1: y0 + h + 9.0 };
             if placed.iter().any(|p| p.hits(&rect, 3.0)) {
                 continue;
             }
             placed.push(rect);
-            banners.push(Banner { ci, x0, y0, w, cap_w, sx, sy, val });
+            banners.push(Banner { ci, x0, y0, w, cap_w, sx, sy, val, flag });
         }
 
         // Ombra senza sfocatura, poi il fondo.
@@ -475,6 +488,27 @@ impl Renderer {
         for b in &banners {
             let _ = ctx.fill_text(&st.comune_upper[b.ci], b.x0 + b.cap_w + 8.0, b.y0 + h / 2.0 + 1.0);
         }
+        let fr = h / 2.0 - 2.0;
+        for b in banners.iter().filter(|b| b.flag) {
+            let img = self.flags.get(b.ci).and_then(|f| f.as_ref());
+            let Some(img) = img.filter(|i| i.complete() && i.natural_width() > 0) else { continue };
+            let (cx, cy) = (b.x0 + b.w - 2.0 - fr, b.y0 + h / 2.0);
+            ctx.save();
+            ctx.begin_path();
+            let _ = ctx.arc(cx, cy, fr, 0.0, std::f64::consts::TAU);
+            ctx.clip();
+            // Rimpicciolita di molto: senza la qualità alta il disegno si sgrana.
+            let _ = js_sys::Reflect::set(ctx, &"imageSmoothingQuality".into(), &"high".into());
+            let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(img, cx - fr, cy - fr, 2.0 * fr, 2.0 * fr);
+            ctx.restore();
+            // Filo chiaro: il nero di Udine resta leggibile sul fondo scuro del banner.
+            ctx.begin_path();
+            let _ = ctx.arc(cx, cy, fr, 0.0, std::f64::consts::TAU);
+            ctx.set_line_width(1.0);
+            ctx.set_stroke_style_str("rgba(244,234,208,0.7)");
+            ctx.stroke();
+        }
+
         // Località (frazioni, borghi) quando si è abbastanza vicini.
         if l < 2 {
             return placed;
