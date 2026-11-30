@@ -89,8 +89,34 @@ impl Quote {
     pub fn mid(&self) -> f32 {
         (self.cmin + self.cmax) / 2.0
     }
-    pub fn rent_mid(&self) -> f32 {
-        (self.lmin + self.lmax) / 2.0
+
+    /// Valori (min, max) del mercato: compravendita €/m², locazione €/m² al mese.
+    pub fn band(&self, market: Market) -> Option<(f32, f32)> {
+        match market {
+            Market::Sale => Some((self.cmin, self.cmax)),
+            Market::Rent => (self.lmax > 0.0).then_some((self.lmin, self.lmax)),
+        }
+    }
+}
+
+/// Le due sezioni dell'app: comprare o affittare casa.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Market {
+    #[default]
+    Sale,
+    Rent,
+}
+
+impl Market {
+    pub const ALL: [Market; 2] = [Market::Sale, Market::Rent];
+
+    /// Nome nei link (`#mercato=rent`) e negli attributi `data-market`.
+    pub fn code(self) -> &'static str {
+        ["sale", "rent"][self as usize]
+    }
+
+    pub fn from_code(s: &str) -> Option<Market> {
+        Market::ALL.into_iter().find(|m| m.code() == s)
     }
 }
 
@@ -158,35 +184,33 @@ impl Cell {
         self.zones.first().map(|z| z.0)
     }
 
-    /// Prezzo (min, medio, max) di compravendita per tipologia e semestre,
-    /// media pesata delle zone che hanno una quotazione.
+    /// Prezzo (min, medio, max) di compravendita per tipologia e semestre.
     pub fn price(&self, ds: &Dataset, tip: usize, sem: usize) -> Option<PriceView> {
+        self.value(ds, Market::Sale, tip, sem)
+    }
+
+    /// Valore (min, medio, max) del mercato per tipologia e semestre,
+    /// media pesata delle zone che hanno una quotazione per quel mercato.
+    pub fn value(&self, ds: &Dataset, market: Market, tip: usize, sem: usize) -> Option<PriceView> {
         let mut w = 0.0f32;
-        let (mut lo, mut mid, mut hi, mut rent) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        let mut rent_w = 0.0f32;
+        let (mut lo, mut hi) = (0.0f32, 0.0f32);
         let mut stato = None;
         for &(z, wz) in &self.zones {
-            if let Some(q) = ds.quote(z, tip, sem) {
-                // Le zone sono in ordine di peso: lo stato è quello della zona prevalente.
-                stato.get_or_insert(q.stato);
-                w += wz;
-                lo += wz * q.cmin;
-                hi += wz * q.cmax;
-                mid += wz * q.mid();
-                if q.lmax > 0.0 {
-                    rent += wz * q.rent_mid();
-                    rent_w += wz;
-                }
-            }
+            let Some(q) = ds.quote(z, tip, sem) else { continue };
+            let Some((a, b)) = q.band(market) else { continue };
+            // Le zone sono in ordine di peso: lo stato è quello della zona prevalente.
+            stato.get_or_insert(q.stato);
+            w += wz;
+            lo += wz * a;
+            hi += wz * b;
         }
         if w <= 0.0 {
             return None;
         }
         Some(PriceView {
             min: lo / w,
-            mid: mid / w,
+            mid: (lo + hi) / 2.0 / w,
             max: hi / w,
-            rent: if rent_w > 0.0 { Some(rent / rent_w) } else { None },
             coverage: w,
             stato: stato.unwrap_or(0),
         })
@@ -198,7 +222,6 @@ pub struct PriceView {
     pub min: f32,
     pub mid: f32,
     pub max: f32,
-    pub rent: Option<f32>,
     /// Quota del peso della cella coperta da zone con quotazione.
     pub coverage: f32,
     /// Stato conservativo della quotazione della zona prevalente (0 normale, 1 ottimo, 2 scadente).
@@ -383,11 +406,11 @@ impl Dataset {
             .flatten()
     }
 
-    /// Ultimo semestre in cui la zona ha una quotazione per la tipologia.
-    pub fn last_quoted_semester(&self, zone: u16, tip: usize) -> Option<usize> {
+    /// Ultimo semestre in cui la zona ha una quotazione del mercato per la tipologia.
+    pub fn last_quoted_semester(&self, zone: u16, market: Market, tip: usize) -> Option<usize> {
         let z = self.zones.get(zone as usize)?;
         let series = z.quotes.get(tip)?;
-        series.iter().rposition(|q| q.is_some())
+        series.iter().rposition(|q| q.is_some_and(|q| q.band(market).is_some()))
     }
 
     /// postcard compresso zlib: il file pesa meno della metà e non dipende
@@ -477,7 +500,12 @@ mod tests {
         // Semestre 1: 0.75*1100 + 0.25*600 = 975.
         let p1 = cell.price(&ds, 0, 1).unwrap();
         assert!((p1.mid - 975.0).abs() < 1e-3);
-        assert_eq!(p1.rent, Some(5.0));
+        // Affitto: D1 non ha canoni, resta solo B1 (4–6 €/m² al mese) sul 75% della cella.
+        let r1 = cell.value(&ds, Market::Rent, 0, 1).unwrap();
+        assert_eq!((r1.min, r1.mid, r1.max), (4.0, 5.0, 6.0));
+        assert!((r1.coverage - 0.75).abs() < 1e-6);
+        assert_eq!(ds.last_quoted_semester(1, Market::Sale, 0), Some(1));
+        assert_eq!(ds.last_quoted_semester(1, Market::Rent, 0), None);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use cumbinin_core::model::{format_semester, Dataset, FORMAT_VERSION};
+use cumbinin_core::model::{format_semester, Dataset, Market, FORMAT_VERSION};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -315,6 +315,13 @@ fn apply_lang(a: &mut App) {
     }
     set_text("t-area", t.area);
     let _ = el("map").set_attribute("aria-label", t.map_label);
+    let _ = el("market").set_attribute("aria-label", t.market);
+    for (i, m) in Market::ALL.iter().enumerate() {
+        if let Ok(Some(b)) = doc().query_selector(&format!("[data-market={}]", m.code())) {
+            b.set_text_content(Some(t.markets[i]));
+            let _ = b.set_attribute("title", &format!("{} (M)", t.markets[i]));
+        }
+    }
     let _ = el("lenses").set_attribute("aria-label", t.lenses);
     for (i, lens) in Lens::ALL.iter().enumerate() {
         if let Ok(Some(b)) = doc().query_selector(&format!("[data-lens={}]", lens.code())) {
@@ -396,6 +403,7 @@ fn refresh_controls(a: &App) {
             }
         }
     };
+    pressed("[data-market]", &|n| n.get_attribute("data-market").and_then(|s| Market::from_code(&s)) == Some(st.market));
     pressed("[data-lens]", &|n| n.get_attribute("data-lens").and_then(|s| Lens::from_code(&s)) == Some(st.lens));
     pressed("[data-lang]", &|n| n.get_attribute("data-lang").and_then(|s| Lang::from_code(&s)) == Some(st.lang));
     pressed("#cvdbtn", &|_| st.cvd);
@@ -428,7 +436,7 @@ fn toggle_cvd() {
     });
 }
 
-/// Semestre o tipologia valgono per la lente prezzo, che diventa attiva.
+/// Sezione, semestre o tipologia valgono per la lente prezzo, che diventa attiva.
 fn price_update(f: impl FnOnce(&mut State)) {
     update(|st| {
         f(st);
@@ -471,7 +479,7 @@ fn pick_result(i: usize) {
     }
 }
 
-/// Link diretti: `#q=Sacile&lente=age&sem=0&tip=1&lang=fur&cb=1` (tutti facoltativi).
+/// Link diretti: `#q=Sacile&mercato=rent&lente=age&sem=0&tip=1&lang=fur&cb=1` (tutti facoltativi).
 fn apply_hash() {
     let hash = window().location().hash().unwrap_or_default();
     let hash = js_sys::decode_uri_component(hash.trim_start_matches('#'))
@@ -482,6 +490,11 @@ fn apply_hash() {
     for kv in hash.split('&') {
         let (k, v) = kv.split_once('=').unwrap_or(("q", kv));
         match k {
+            "mercato" => {
+                if let Some(m) = Market::from_code(v) {
+                    update(|st| st.set_market(m));
+                }
+            }
             "lente" => {
                 if let Some(l) = Lens::from_code(v) {
                     update(|st| st.set_lens(l));
@@ -661,6 +674,7 @@ fn on_key(e: KeyboardEvent) {
         "[" | "," => price_update(|st| st.step_sem(-1)),
         "]" | "." => price_update(|st| st.step_sem(1)),
         "t" | "T" => price_update(|st| st.next_tip()),
+        "m" | "M" => price_update(|st| st.set_market(if st.market == Market::Sale { Market::Rent } else { Market::Sale })),
         "c" | "C" => toggle_cvd(),
         "l" | "L" => {
             if let Some(l) = with_app(|a| a.st.lang.next()) {
@@ -828,13 +842,16 @@ fn attach_events() {
         }
     });
 
-    // Lenti e lingue.
-    for sel in ["[data-lens]", "[data-lang]"] {
+    // Sezioni, lenti e lingue.
+    for sel in ["[data-market]", "[data-lens]", "[data-lang]"] {
         let Ok(list) = doc().query_selector_all(sel) else { continue };
         for k in 0..list.length() {
             let Some(n) = list.get(k) else { continue };
             on::<MouseEvent>(&n.into(), "click", |e| {
                 let Some(b) = e.current_target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
+                if let Some(m) = b.get_attribute("data-market").and_then(|s| Market::from_code(&s)) {
+                    price_update(|st| st.set_market(m));
+                }
                 if let Some(l) = b.get_attribute("data-lens").and_then(|s| Lens::from_code(&s)) {
                     update(|st| st.set_lens(l));
                 }

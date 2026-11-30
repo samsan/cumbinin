@@ -18,7 +18,6 @@ use cumbinin_core::model::Relief;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement};
 
-use crate::fmt;
 use crate::state::{Camera, Lens, State};
 
 const NAME_FONT: &str = "600 11.5px Cinzel, Georgia, serif";
@@ -383,8 +382,8 @@ impl Renderer {
             for i in range.clone() {
                 let c = &level.cells[i];
                 let Some((sx, sy)) = screen(i).filter(|_| c.inhabited()) else { continue };
-                let Some(p) = c.price(&st.ds, st.tip, st.sem) else { continue };
-                let text = fmt::int(p.mid as f64);
+                let Some(p) = st.cell_value(c) else { continue };
+                let text = st.fmt_value(p.mid);
                 let hw = fs * 0.3 * text.len() as f64; // metà larghezza, stimata: misurarla costa
                 let rect = Rect { x0: sx - hw, y0: sy - fs / 2.0, x1: sx + hw, y1: sy + fs / 2.0 };
                 if placed.iter().any(|q| q.hits(&rect, 2.0)) {
@@ -476,7 +475,6 @@ impl Renderer {
         for b in &banners {
             let _ = ctx.fill_text(&st.comune_upper[b.ci], b.x0 + b.cap_w + 8.0, b.y0 + h / 2.0 + 1.0);
         }
-
         // Località (frazioni, borghi) quando si è abbastanza vicini.
         if l < 2 {
             return placed;

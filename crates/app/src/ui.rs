@@ -52,34 +52,38 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
         terrain
     ));
 
-    // ---- prezzo
+    // ---- prezzo (compravendita) o canone (affitto), con l'altro mercato e il rendimento sotto
+    let rent_section = st.market == Market::Rent;
+    let (unit, range, no_quote) = if rent_section { (t.per_month, t.rent_range, t.no_rent_quote) } else { ("€/m²", t.price_range, t.no_quote) };
+    let series = st.price_series(level, i);
     h.push_str("<section class=\"yield\">");
-    match c.price(ds, st.tip, st.sem) {
+    match st.cell_value(c) {
         Some(pv) => {
             h.push_str(&format!(
-                "<div class=\"big\" style=\"--v:{}\"><span class=\"gem\"></span>{}<small> €/m²</small></div><div class=\"range\">{} · {} · {} · {}</div>",
+                "<div class=\"big\" style=\"--v:{}\"><span class=\"gem\"></span>{}<small> {unit}</small></div><div class=\"range\">{} · {} · {} · {}</div>",
                 st.price_color(pv.mid).css(),
-                fmt::int(pv.mid as f64),
-                fill(t.price_range, &[&fmt::int(pv.min as f64), &fmt::int(pv.max as f64)]),
+                st.fmt_value(pv.mid),
+                fill(range, &[&st.fmt_value(pv.min), &st.fmt_value(pv.max)]),
                 esc(tip_name),
                 fill(t.stato, &[t.stati.get(pv.stato as usize).copied().unwrap_or(t.stati[0])]),
                 sem
             ));
-            if let Some(rent) = pv.rent {
-                h.push_str(&format!(
-                    "<div class=\"rent\">{}</div>",
-                    fill(t.rent, &[&fmt::dec1(rent as f64), &fmt::pct((rent * 12.0 / pv.mid) as f64)])
-                ));
+            let other = c.value(ds, if rent_section { Market::Sale } else { Market::Rent }, st.tip, st.sem);
+            if let Some(o) = other {
+                let (sale, rent) = if rent_section { (o.mid, pv.mid) } else { (pv.mid, o.mid) };
+                let yield_ = fmt::pct((rent * 12.0 / sale) as f64);
+                let line = if rent_section { fill(t.buy_line, &[&fmt::int(sale as f64), &yield_]) } else { fill(t.rent, &[&fmt::dec1(rent as f64), &yield_]) };
+                h.push_str(&format!("<div class=\"rent\">{line}</div>"));
             }
             if pv.coverage < 0.98 {
                 h.push_str(&format!("<div class=\"note\">{}</div>", fill(t.coverage, &[&fmt::pct(pv.coverage as f64)])));
             }
         }
         None => {
-            let last = c.zones.iter().filter_map(|(z, _)| ds.last_quoted_semester(*z, st.tip)).max();
+            let last = c.zones.iter().filter_map(|(z, _)| ds.last_quoted_semester(*z, st.market, st.tip)).max();
             h.push_str(&format!(
                 "<div class=\"big none\">—</div><div class=\"range\">{}{}</div>",
-                fill(t.no_quote, &[&esc(tip_name), &sem]),
+                fill(no_quote, &[&esc(tip_name), &sem]),
                 last.map(|s| fill(t.last_data, &[&format_semester(ds.semesters[s])])).unwrap_or_default()
             ));
         }
@@ -104,12 +108,12 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
 
     // ---- storico
     if !ds.semesters.is_empty() {
-        let series = st.price_series(level, i);
+        let (title, label, min_pad) = if rent_section { (t.trend_rent, t.trend_rent, 0.5) } else { (t.trend, t.chart_label, 20.0) };
         h.push_str(&format!(
             "<section><h3>{} <span class=\"muted\">{}</span></h3>{}</section>",
-            t.trend,
+            title,
             esc(tip_name),
-            fmt::price_chart(t, &ds.semesters, &series, st.sem, &civ)
+            fmt::price_chart(t, label, &ds.semesters, &series, st.sem, &civ, min_pad)
         ));
     }
 
@@ -163,7 +167,7 @@ pub fn legend_html(st: &State) -> String {
             let stops: Vec<String> = pal.price.iter().map(|c| c.css()).collect();
             h.push_str(&format!(
                 "<div class=\"lt\">{}</div><div class=\"ls\">{} · {}<br><span class=\"help\">{}</span></div><div class=\"grad\" style=\"background:linear-gradient(90deg,{})\"></div><div class=\"ticks\">",
-                t.leg_price,
+                if st.market == Market::Rent { t.leg_rent } else { t.leg_price },
                 esc(name),
                 st.sem_label(),
                 esc(help),
@@ -171,8 +175,8 @@ pub fn legend_html(st: &State) -> String {
             ));
             for k in 0..5 {
                 let v = (lo + (hi - lo) * k as f32 / 4.0).exp();
-                let v = (v / 50.0).round() * 50.0;
-                h.push_str(&format!("<span>{}</span>", fmt::int(v as f64)));
+                let step = if st.market == Market::Rent { 0.5 } else { 50.0 };
+                h.push_str(&format!("<span>{}</span>", st.fmt_value((v / step).round() * step)));
             }
             h.push_str("</div>");
         }

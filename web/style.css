@@ -108,6 +108,24 @@ button, select, input { font: inherit; color: inherit; }
   box-shadow: 0 0 12px rgba(240, 212, 141, 0.45);
 }
 
+/* Sezioni compra / affitta: interruttore a due metà, la sezione attiva in oro. */
+.market {
+  display: flex; padding: 2px; gap: 2px;
+  border: 1px solid var(--bronze-2); border-radius: 999px;
+  background: rgba(30, 40, 54, 0.9);
+}
+.market button {
+  border: 0; background: none; border-radius: 999px;
+  padding: 5px 12px; cursor: pointer; color: var(--ink-2);
+  font-family: var(--serif); font-size: 12.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+}
+.market button:hover { color: var(--ink); }
+.market button.active {
+  color: #1b1408;
+  background: linear-gradient(180deg, #f0d48d, var(--bronze));
+  box-shadow: 0 0 12px rgba(240, 212, 141, 0.45);
+}
+
 .timebox { display: flex; align-items: center; gap: 6px; transition: opacity 0.2s; }
 .timebox.dim { opacity: 0.45; }
 .timebox input[type="range"] { width: clamp(90px, 10vw, 200px); accent-color: var(--bronze); }
@@ -334,16 +352,19 @@ kbd {
 /* ---------------------------------------------------------------- schermi stretti */
 /* Barra su una riga fino ai portatili: via il badge (se non avvisa di dati nuovi) e le parole lunghe. */
 @media (max-width: 1420px) { .badge:not(.stale) { display: none; } }
-@media (max-width: 1300px) { .lenses .long { display: none; } }
+/* Con l'interruttore compra / affitta le lenti perdono il seguito prima, così la barra resta su una riga. */
+@media (max-width: 1640px) { .lenses .long { display: none; } }
 @media (max-width: 760px) {
   #topbar { gap: 6px 8px; padding-left: 12px; padding-right: 12px; }
   .brand { order: 0; }
   .brand small { display: none; }
   .right { order: 1; }
-  .lenses { order: 2; width: 100%; flex-wrap: nowrap; }
+  .market { order: 2; width: 100%; }
+  .market button { flex: 1; padding: 6px 10px; }
+  .lenses { order: 3; width: 100%; flex-wrap: nowrap; }
   .lenses button { padding: 5px 10px; font-size: 12px; flex: 1; }
   .lenses .long { display: none; }
-  .timebox { order: 3; width: 100%; }
+  .timebox { order: 4; width: 100%; }
   .pill { max-width: 38vw; padding: 5px 10px; font-size: 12px; }
   .timebox input[type="range"] { flex: 1; min-width: 0; width: auto; }
   .badge { display: none; }
@@ -351,7 +372,7 @@ kbd {
   .right .icon { width: 30px; height: 30px; font-size: 15px; }
   .langs button { padding: 3px 6px; font-size: 11px; }
   .attrib { padding-left: 12px; padding-right: 12px; }
-  .searchbox { position: relative; left: auto; top: auto; order: 4; width: 100%; }
+  .searchbox { position: relative; left: auto; top: auto; order: 5; width: 100%; }
   /* Il pannello resta sempre sotto la barra, così la ricerca e il pulsante di chiusura restano visibili. */
   #panel {
     left: 12px; right: 12px; width: auto; top: auto; bottom: calc(var(--foot-h) + 6px);

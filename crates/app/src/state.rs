@@ -100,6 +100,8 @@ pub struct State {
     pub idx: Vec<LevelIdx>,
     pub cam: Camera,
     pub lens: Lens,
+    /// Sezione: compravendita o affitto.
+    pub market: Market,
     pub tip: usize,
     pub sem: usize,
     pub lang: Lang,
@@ -124,8 +126,8 @@ pub struct State {
     /// Cresce a ogni `recolor`: invalida la mappa già disegnata.
     pub color_gen: u32,
     pub comune_value: Vec<Option<f32>>,
-    /// Dominio log(prezzo) per tipologia: (p3, p97).
-    price_dom: Vec<(f32, f32)>,
+    /// Dominio log(valore) per mercato e tipologia: (p3, p97).
+    price_dom: [Vec<(f32, f32)>; 2],
     pub anim: Option<Anim>,
     pub min_scale: f64,
     search: Vec<SearchEntry>,
@@ -168,6 +170,7 @@ impl State {
         let mut st = State {
             cam: Camera { cx: 0.0, cy: 0.0, scale: 0.01, w, h },
             lens: Lens::Price,
+            market: Market::Sale,
             tip: 0,
             sem: ds.semesters.len().saturating_sub(1),
             lang: Lang::It,
@@ -183,7 +186,7 @@ impl State {
             palette: Vec::new(),
             color_gen: 0,
             comune_value: Vec::new(),
-            price_dom: (0..ds.tipologie.len()).map(|t| price_domain(&ds, t)).collect(),
+            price_dom: Market::ALL.map(|m| (0..ds.tipologie.len()).map(|t| price_domain(&ds, m, t)).collect()),
             anim: None,
             min_scale: 0.002,
             search: Vec::new(),
@@ -401,6 +404,13 @@ impl State {
         }
     }
 
+    pub fn set_market(&mut self, market: Market) {
+        if self.market != market {
+            self.market = market;
+            self.recolor();
+        }
+    }
+
     pub fn set_tip(&mut self, tip: usize) {
         if tip < self.ds.tipologie.len() && tip != self.tip {
             self.tip = tip;
@@ -428,12 +438,25 @@ impl State {
         }
     }
 
-    /// Scala dei prezzi della tipologia corrente: log(€/m²) agli estremi.
+    /// Scala dei valori del mercato e della tipologia correnti: log(€/m²) agli estremi.
     pub fn price_scale(&self) -> (f32, f32) {
-        self.price_dom.get(self.tip).copied().unwrap_or((500f32.ln(), 2500f32.ln()))
+        self.price_dom[self.market as usize].get(self.tip).copied().unwrap_or(default_domain(self.market))
     }
 
-    /// Posizione 0..1 di un prezzo €/m² nella scala.
+    /// Valore €/m² come si scrive: intero per la compravendita, un decimale per l'affitto mensile.
+    pub fn fmt_value(&self, v: f32) -> String {
+        match self.market {
+            Market::Sale => fmt::int(v as f64),
+            Market::Rent => fmt::dec1(v as f64),
+        }
+    }
+
+    /// Valore della cella per il mercato, la tipologia e il semestre correnti.
+    pub fn cell_value(&self, c: &Cell) -> Option<PriceView> {
+        c.value(&self.ds, self.market, self.tip, self.sem)
+    }
+
+    /// Posizione 0..1 di un valore €/m² nella scala.
     fn price_t(&self, v: f32) -> f32 {
         let (lo, hi) = self.price_scale();
         ((v.max(1.0).ln() - lo) / (hi - lo).max(1e-3)).clamp(0.0, 1.0)
@@ -446,7 +469,7 @@ impl State {
     /// Valore normalizzato 0..1 (o categoria per l'età) per una cella.
     fn cell_t(&self, c: &Cell) -> Option<f32> {
         match self.lens {
-            Lens::Price => Some(self.price_t(c.price(&self.ds, self.tip, self.sem)?.mid)),
+            Lens::Price => Some(self.price_t(self.cell_value(c)?.mid)),
             Lens::Age => c.stats.as_ref()?.median_age_class().map(|k| k as f32),
             Lens::Recent => c.stats.as_ref()?.share_recent().map(|s| (s / RECENT_MAX).clamp(0.0, 1.0)),
         }
@@ -535,7 +558,7 @@ impl State {
             let Some(s) = &c.stats else { continue };
             match self.lens {
                 Lens::Price => {
-                    if let Some(pv) = c.price(&self.ds, self.tip, self.sem) {
+                    if let Some(pv) = self.cell_value(c) {
                         let w = s.edi21.max(0.0) as f64;
                         num[ci] += w * pv.mid as f64;
                         den[ci] += w;
@@ -559,7 +582,7 @@ impl State {
     pub fn comune_value_text(&self, ci: usize) -> String {
         match (self.lens, self.comune_value.get(ci).copied().flatten()) {
             (_, None) => "—".into(),
-            (Lens::Price, Some(v)) => fmt::int(v as f64),
+            (Lens::Price, Some(v)) => self.fmt_value(v),
             (Lens::Age, Some(v)) => AGE_SHORT[(v as usize).min(8)].to_string(),
             (Lens::Recent, Some(v)) => fmt::pct(v as f64),
         }
@@ -579,11 +602,11 @@ impl State {
         self.ds.semesters.get(self.sem).map(|s| format_semester(*s)).unwrap_or_else(|| "—".into())
     }
 
-    /// Serie storica (min, medio, max) della cella per la tipologia corrente.
+    /// Serie storica (min, medio, max) della cella per il mercato e la tipologia correnti.
     pub fn price_series(&self, level: usize, i: u32) -> Vec<Option<(f32, f32, f32)>> {
         let c = self.cell(level, i);
         (0..self.ds.semesters.len())
-            .map(|s| c.price(&self.ds, self.tip, s).map(|p| (p.min, p.mid, p.max)))
+            .map(|s| c.value(&self.ds, self.market, self.tip, s).map(|p| (p.min, p.mid, p.max)))
             .collect()
     }
 
@@ -721,16 +744,24 @@ fn build_level_idx(l: &Level, origin: [f64; 2]) -> LevelIdx {
     LevelIdx { layout, map, borders, zone_edges, outer }
 }
 
-fn price_domain(ds: &Dataset, tip: usize) -> (f32, f32) {
+fn default_domain(market: Market) -> (f32, f32) {
+    match market {
+        Market::Sale => (500f32.ln(), 2500f32.ln()),
+        Market::Rent => (2f32.ln(), 12f32.ln()),
+    }
+}
+
+/// Scala colori su tutti i semestri: lo stesso colore vuol dire lo stesso valore in ogni semestre.
+fn price_domain(ds: &Dataset, market: Market, tip: usize) -> (f32, f32) {
     let mut v: Vec<f32> = ds
         .zones
         .iter()
         .filter_map(|z| z.quotes.get(tip))
-        .flat_map(|s| s.iter().flatten().map(|q| q.mid()))
+        .flat_map(|s| s.iter().flatten().filter_map(|q| q.band(market)).map(|(a, b)| (a + b) / 2.0))
         .filter(|m| *m > 0.0)
         .collect();
     if v.len() < 4 {
-        return (500f32.ln(), 2500f32.ln());
+        return default_domain(market);
     }
     v.sort_by(|a, b| a.total_cmp(b));
     let p = |q: f32| v[((v.len() - 1) as f32 * q).round() as usize];
@@ -857,6 +888,19 @@ mod tests {
         assert_eq!(st.fog_color[0][0] as usize, (n + 1 + 5 + 5 + Relief::Water as usize) * NSHADE + FLAT_SHADE, "nebbia → mare, seconda fascia");
         assert_eq!(st.comune_value_text(0), "900");
         assert_eq!(st.comune_value_text(1), "—");
+    }
+
+    #[test]
+    fn rent_section_shows_monthly_rent() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        let gen = st.color_gen;
+        st.set_market(Market::Rent);
+        assert_ne!(st.color_gen, gen, "cambiare sezione ricolora la mappa");
+        assert_eq!(st.comune_value_text(0), "3,5");
+        assert_eq!(st.fmt_value(7.26), "7,3");
+        assert_eq!(st.price_series(0, 0), vec![Some((3.0, 3.5, 4.0))]);
+        st.set_market(Market::Sale);
+        assert_eq!(st.comune_value_text(0), "900");
     }
 
     #[test]

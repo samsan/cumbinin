@@ -56,7 +56,8 @@ pub fn esc(s: &str) -> String {
 }
 
 /// Grafico storico €/m²: banda min–max e linea del valore medio, marcatore sul semestre scelto.
-pub fn price_chart(t: &T, semesters: &[u16], series: &[Option<(f32, f32, f32)>], selected: usize, color: &str) -> String {
+/// `label` descrive il grafico ai lettori di schermo; `min_pad` è il margine minimo sopra e sotto i valori.
+pub fn price_chart(t: &T, label: &str, semesters: &[u16], series: &[Option<(f32, f32, f32)>], selected: usize, color: &str, min_pad: f64) -> String {
     let (w, h) = (300.0, 132.0);
     let (ml, mr, mt, mb) = (40.0, 8.0, 10.0, 22.0);
     let vals: Vec<f32> = series.iter().flatten().flat_map(|(a, _, c)| [*a, *c]).collect();
@@ -65,14 +66,14 @@ pub fn price_chart(t: &T, semesters: &[u16], series: &[Option<(f32, f32, f32)>],
     }
     let lo = vals.iter().cloned().fold(f32::INFINITY, f32::min) as f64;
     let hi = vals.iter().cloned().fold(f32::NEG_INFINITY, f32::max) as f64;
-    let pad = ((hi - lo) * 0.12).max(20.0);
+    let pad = ((hi - lo) * 0.12).max(min_pad);
     let step = nice_step((hi - lo + 2.0 * pad) / 3.0);
     let (lo, hi) = (((lo - pad) / step).floor() * step, ((hi + pad) / step).ceil() * step);
     let n = semesters.len();
     let x = |i: usize| ml + if n > 1 { i as f64 / (n - 1) as f64 * (w - ml - mr) } else { (w - ml - mr) / 2.0 };
     let y = |v: f64| mt + (1.0 - (v - lo) / (hi - lo)) * (h - mt - mb);
 
-    let mut svg = format!("<svg class=\"chart\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"{}\">", t.chart_label);
+    let mut svg = format!("<svg class=\"chart\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"{label}\">");
     // griglia orizzontale su valori "tondi"
     let ticks = ((hi - lo) / step).round() as usize;
     for k in 0..=ticks {
@@ -217,7 +218,7 @@ mod tests {
     #[test]
     fn chart_handles_gaps() {
         let s = vec![Some((800.0, 900.0, 1000.0)), None, Some((820.0, 910.0, 1000.0))];
-        let svg = price_chart(&crate::i18n::IT, &[20171, 20172, 20181], &s, 2, "#fff");
+        let svg = price_chart(&crate::i18n::IT, "", &[20171, 20172, 20181], &s, 2, "#fff", 20.0);
         assert!(svg.starts_with("<svg"));
         assert_eq!(svg.matches("<polyline").count(), 2);
     }
