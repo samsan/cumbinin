@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::hex::Hex;
 
 /// Incrementare quando cambia il formato binario.
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 /// Raggi (m) dei livelli di dettaglio, dal più grossolano al più fine.
 pub const LEVEL_SIZES: [f64; 4] = [4000.0, 1500.0, 500.0, 200.0];
@@ -42,6 +42,8 @@ pub struct Dataset {
     pub growth_ref: f32,
     /// Ultimo semestre OMI pubblicato dall'Agenzia secondo l'ultimo `check` (0 = sconosciuto).
     pub omi_published: u16,
+    /// Anni dei volumi di compravendita (NTN), crescenti: indici di `Comune::ntn`.
+    pub ntn_years: Vec<u16>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -60,6 +62,11 @@ pub struct Comune {
     /// Posizione del "banner" (capoluogo), sistema di lavoro.
     pub label: [f64; 2],
     pub pop21: u32,
+    /// Abitazioni 2021 (censimento): denominatore delle compravendite.
+    pub abi21: u32,
+    /// Compravendite di abitazioni (NTN) per anno di `Dataset::ntn_years`. `None` dove l'OMI
+    /// non le conta: i comuni del catasto tavolare (TS, GO, parte di UD).
+    pub ntn: Vec<Option<f32>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -9,6 +9,7 @@ mod diff;
 mod fetch;
 mod geom;
 mod istat;
+mod ntn;
 mod omi;
 mod project;
 mod terrain;
@@ -46,7 +47,7 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Legge i file OMI (mirror, GEOPOI, inbox) e scrive data/normalized/
+    /// Legge i file OMI (mirror, GEOPOI, inbox) e le compravendite (inbox/ntn), scrive data/normalized/
     Ingest,
     /// Costruisce web/assets/fvg.bin
     Build {
@@ -85,7 +86,10 @@ fn run(cli: Cli) -> Result<bool> {
     match cli.cmd {
         Cmd::Check => check::run(&p, &mut lock)?,
         Cmd::Fetch { only, force } => fetch::run(&p, &mut lock, only.as_deref(), force)?,
-        Cmd::Ingest => omi::ingest(&p, &mut lock)?,
+        Cmd::Ingest => {
+            omi::ingest(&p, &mut lock)?;
+            ntn::ingest(&p)?;
+        }
         Cmd::Build { step } => build::run(&p, &lock, step)?,
         Cmd::Validate => return validate::run(&p),
         Cmd::Diff => diff::run(&p)?,
@@ -96,6 +100,7 @@ fn run(cli: Cli) -> Result<bool> {
             fetch::run(&p, &mut lock, None, force)?;
             eprintln!("━━ 3/6 ingest");
             omi::ingest(&p, &mut lock)?;
+            ntn::ingest(&p)?;
             eprintln!("━━ 4/6 build");
             build::run(&p, &lock, step)?;
             eprintln!("━━ 5/6 validate");

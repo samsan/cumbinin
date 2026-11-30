@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use cumbinin_core::model::{format_semester, AGE_SHORT};
+use cumbinin_core::model::AGE_SHORT;
 
 use crate::i18n::T;
 
@@ -51,25 +51,32 @@ pub fn pct(v: f64) -> String {
     format!("{}%", int(v * 100.0))
 }
 
+/// 0.0285 → "2,9%"
+pub fn pct1(v: f64) -> String {
+    format!("{}%", dec1(v * 100.0))
+}
+
 pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// Grafico storico €/m²: banda min–max e linea del valore medio, marcatore sul semestre scelto.
-/// `label` descrive il grafico ai lettori di schermo; `min_pad` è il margine minimo sopra e sotto i valori.
-pub fn price_chart(t: &T, label: &str, semesters: &[u16], series: &[Option<(f32, f32, f32)>], selected: usize, color: &str, min_pad: f64) -> String {
+/// Grafico storico: banda min–max e linea del valore medio, marcatore sul periodo scelto.
+/// `label` descrive il grafico ai lettori di schermo; `periods` sono le etichette dell'asse x
+/// (semestri o anni); `min_pad` è il margine minimo sopra e sotto i valori.
+pub fn price_chart(t: &T, label: &str, periods: &[String], series: &[Option<(f32, f32, f32)>], selected: usize, color: &str, min_pad: f64) -> String {
     let (w, h) = (300.0, 132.0);
     let (ml, mr, mt, mb) = (40.0, 8.0, 10.0, 22.0);
     let vals: Vec<f32> = series.iter().flatten().flat_map(|(a, _, c)| [*a, *c]).collect();
-    if vals.is_empty() || semesters.is_empty() {
+    if vals.is_empty() || periods.is_empty() {
         return format!("<p class=\"muted\">{}</p>", t.chart_empty);
     }
     let lo = vals.iter().cloned().fold(f32::INFINITY, f32::min) as f64;
     let hi = vals.iter().cloned().fold(f32::NEG_INFINITY, f32::max) as f64;
     let pad = ((hi - lo) * 0.12).max(min_pad);
     let step = nice_step((hi - lo + 2.0 * pad) / 3.0);
-    let (lo, hi) = (((lo - pad) / step).floor() * step, ((hi + pad) / step).ceil() * step);
-    let n = semesters.len();
+    // Valori mai negativi: l'asse non scende sotto lo zero.
+    let (lo, hi) = ((((lo - pad) / step).floor() * step).max(0.0), ((hi + pad) / step).ceil() * step);
+    let n = periods.len();
     let x = |i: usize| ml + if n > 1 { i as f64 / (n - 1) as f64 * (w - ml - mr) } else { (w - ml - mr) / 2.0 };
     let y = |v: f64| mt + (1.0 - (v - lo) / (hi - lo)) * (h - mt - mb);
 
@@ -133,7 +140,8 @@ pub fn price_chart(t: &T, label: &str, semesters: &[u16], series: &[Option<(f32,
     }
     // etichette asse x: primo, ultimo e qualche anno intermedio
     let step = ((n as f64) / 4.0).ceil().max(1.0) as usize;
-    for i in (0..n).step_by(step).chain(std::iter::once(n - 1)) {
+    // L'ultimo sempre, una volta sola (con 10 anni cade già sul passo).
+    for i in (0..n).step_by(step).chain(Some(n - 1).filter(|l| l % step != 0)) {
         if i + step / 2 >= n && i != n - 1 {
             continue;
         }
@@ -142,7 +150,7 @@ pub fn price_chart(t: &T, label: &str, semesters: &[u16], series: &[Option<(f32,
             "<text x=\"{:.1}\" y=\"{}\" class=\"tick\" text-anchor=\"{anchor}\">{}</text>",
             x(i) + if i == 0 { -4.0 } else if i == n - 1 { 4.0 } else { 0.0 },
             h - 6.0,
-            format_semester(semesters[i])
+            periods[i]
         ));
     }
     svg.push_str("</svg>");
@@ -218,8 +226,12 @@ mod tests {
     #[test]
     fn chart_handles_gaps() {
         let s = vec![Some((800.0, 900.0, 1000.0)), None, Some((820.0, 910.0, 1000.0))];
-        let svg = price_chart(&crate::i18n::IT, "", &[20171, 20172, 20181], &s, 2, "#fff", 20.0);
+        let periods = ["2017/1", "2017/2", "2018/1"].map(String::from);
+        let svg = price_chart(&crate::i18n::IT, "", &periods, &s, 2, "#fff", 20.0);
         assert!(svg.starts_with("<svg"));
         assert_eq!(svg.matches("<polyline").count(), 2);
+        let years: Vec<String> = (2016..=2025).map(|y| y.to_string()).collect();
+        let svg = price_chart(&crate::i18n::IT, "", &years, &vec![Some((5.0, 5.0, 5.0)); 10], 9, "#fff", 1.0);
+        assert_eq!(svg.matches(">2025<").count(), 1, "ultimo anno una volta sola");
     }
 }

@@ -30,25 +30,27 @@
       <span class="sigil" aria-hidden="true">⬢</span>
       <div><b>CUMBININ</b><small id="t-area">Friuli Venezia Giulia</small></div>
     </div>
-    <!-- Le due sezioni dell'app: comprare o affittare casa. -->
-    <div id="market" class="market" role="group" aria-label="Compra o affitta">
-      <button data-market="sale" class="active" aria-pressed="true" title="Compra (M)">Compra</button>
-      <button data-market="rent" aria-pressed="false" title="Affitta (M)">Affitta</button>
-    </div>
-    <nav id="lenses" class="lenses" aria-label="Lenti">
-      <button data-lens="price" class="active" aria-pressed="true"><span aria-hidden="true">◆</span> <span class="ln">Prezzo</span><span class="long"> €/m²</span></button>
-      <button data-lens="age" aria-pressed="false"><span aria-hidden="true">⌛</span> <span class="ln">Età</span><span class="long"> edifici</span></button>
-      <button data-lens="recent" aria-pressed="false"><span aria-hidden="true">✦</span> <span class="ln">Nuove</span><span class="long"> costruzioni</span></button>
-    </nav>
-    <div id="timebox" class="timebox">
+    <!-- Quotazioni OMI: le due sezioni dell'app (comprare o affittare casa) e la tipologia. Con le
+         altre lenti sono disattivati. -->
+    <div id="omi" class="omi">
+      <div id="market" class="market" role="group" aria-label="Compra o affitta">
+        <button data-market="sale" class="active" aria-pressed="true" title="Compra (M)">Compra</button>
+        <button data-market="rent" aria-pressed="false" title="Affitta (M)">Affitta</button>
+      </div>
       <div class="tipbox">
         <button id="tipbtn" class="pill" aria-haspopup="menu" aria-expanded="false" aria-controls="tipmenu"><span id="tipname">—</span> <span aria-hidden="true">▾</span></button>
         <div id="tipmenu" class="tipmenu" role="menu" hidden></div>
       </div>
-      <button id="semprev" class="icon step" aria-label="Semestre precedente">◀</button>
-      <input id="sem" type="range" min="0" max="0" step="1" value="0" aria-label="Semestre">
-      <button id="semnext" class="icon step" aria-label="Semestre successivo">▶</button>
-      <output id="semlabel" for="sem">—</output>
+    </div>
+    <nav id="lenses" class="lenses" aria-label="Lenti">
+      <button data-lens="price" class="active" aria-pressed="true"><span aria-hidden="true">◆</span> <span class="ln">Prezzo</span><span class="long"> €/m²</span></button>
+    </nav>
+    <!-- Lenti del censimento ISTAT e volumi di compravendita, dopo un separatore: vanno a capo insieme a lui. -->
+    <div id="census" class="lenses" role="group" aria-label="Edifici e compravendite">
+      <span class="divider" aria-hidden="true"></span>
+      <button data-lens="age" aria-pressed="false"><span aria-hidden="true">⌛</span> <span class="ln">Età</span><span class="long"> edifici</span></button>
+      <button data-lens="recent" aria-pressed="false"><span aria-hidden="true">✦</span> <span class="ln">Nuove</span><span class="long"> costruzioni</span></button>
+      <button data-lens="sales" aria-pressed="false"><span aria-hidden="true">⇄</span> <span class="ln">Volumi</span><span class="long"> di compravendita</span></button>
     </div>
     <div class="right">
       <span id="badge" class="badge">…</span>
@@ -95,10 +97,19 @@
     <button id="zhome" class="icon" aria-label="Vista iniziale">⌂</button>
   </div>
 
-  <footer id="foot" class="attrib">
-    <span id="t-disclaimer" class="warn">⚠ Esperimento non ufficiale, dati indicativi: verifica sempre i dati ufficiali prima di decidere.</span>
-    <span class="credits"><span id="t-data">Dati:</span> Agenzia delle Entrate – OMI · ISTAT (CC BY 4.0) · © OpenStreetMap contributors (ODbL) · Copernicus DEM · ESA WorldCover 2021 (CC BY 4.0)</span>
-    <a class="repo" href="https://github.com/samsan/cumbinin" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> GitHub</a>
+  <!-- In basso: la linea del tempo (attiva solo per le lenti con una storia) e i crediti. -->
+  <footer id="foot">
+    <div id="timebox" class="timebox">
+      <button id="semprev" class="icon step" aria-label="Periodo precedente">◀</button>
+      <input id="sem" type="range" min="0" max="0" step="1" value="0" aria-label="Periodo">
+      <button id="semnext" class="icon step" aria-label="Periodo successivo">▶</button>
+      <output id="semlabel" for="sem">—</output>
+    </div>
+    <div class="attrib">
+      <span id="t-disclaimer" class="warn">⚠ Esperimento non ufficiale, dati indicativi: verifica sempre i dati ufficiali prima di decidere.</span>
+      <span class="credits"><span id="t-data">Dati:</span> Agenzia delle Entrate – OMI · ISTAT (CC BY 4.0) · © OpenStreetMap contributors (ODbL) · Copernicus DEM · ESA WorldCover 2021 (CC BY 4.0)</span>
+      <a class="repo" href="https://github.com/samsan/cumbinin" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> GitHub</a>
+    </div>
   </footer>
 
   <div id="info" class="dialog" role="dialog" aria-modal="false" aria-label="Fonti" tabindex="-1">

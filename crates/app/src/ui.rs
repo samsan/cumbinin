@@ -6,7 +6,7 @@ use cumbinin_core::model::*;
 
 use crate::fmt::{self, esc};
 use crate::i18n::{fill, T};
-use crate::state::{unchanged_since, Lens, State, RECENT_MAX, STALE_SEMESTERS};
+use crate::state::{unchanged_since, Lens, State, RECENT_MAX, SALES_MAX, STALE_SEMESTERS};
 
 /// Nome breve, nome completo e spiegazione della tipologia `i` del dataset.
 pub fn tip_texts<'a>(st: &'a State, i: usize) -> (&'a str, &'a str, &'a str) {
@@ -115,12 +115,37 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
     // ---- storico
     if !ds.semesters.is_empty() {
         let (title, label, min_pad) = if rent_section { (t.trend_rent, t.trend_rent, 0.5) } else { (t.trend, t.chart_label, 20.0) };
+        let periods: Vec<String> = ds.semesters.iter().map(|s| format_semester(*s)).collect();
         h.push_str(&format!(
             "<section><h3>{} <span class=\"muted\">{}</span></h3>{}</section>",
             title,
             esc(tip_name),
-            fmt::price_chart(t, label, &ds.semesters, &series, st.sem, &civ, min_pad)
+            fmt::price_chart(t, label, &periods, &series, st.sem, &civ, min_pad)
         ));
+    }
+
+    // ---- compravendite del comune (NTN): l'anno scelto e la serie annuale
+    if !ds.ntn_years.is_empty() {
+        h.push_str(&format!("<section><h3>{} <span class=\"muted\">{}</span></h3>", t.sales_title, esc(comune_name)));
+        if comune.ntn.iter().all(Option::is_none) {
+            h.push_str(&format!("<p class=\"muted\">{}</p>", t.sales_none));
+        } else {
+            let kv = |k: &str, v: String| format!("<div><span>{k}</span><b>{v}</b></div>");
+            let ntn = comune.ntn.get(st.year).copied().flatten();
+            h.push_str("<div class=\"kv\">");
+            h.push_str(&kv(&fill(t.sales_kv[0], &[&st.year_label()]), ntn.map_or("—".into(), |v| fmt::int(v as f64))));
+            if let Some(r) = st.sales_rate(c.comune as usize) {
+                h.push_str(&kv(t.sales_kv[1], fmt::pct1(r as f64)));
+            }
+            let years: Vec<String> = ds.ntn_years.iter().map(u16::to_string).collect();
+            let series: Vec<_> = comune.ntn.iter().map(|v| v.map(|v| (v, v, v))).collect();
+            h.push_str(&format!(
+                "</div>{}<div class=\"note\">{}</div>",
+                fmt::price_chart(t, t.sales_chart, &years, &series, st.year, &civ, 1.0),
+                t.sales_note
+            ));
+        }
+        h.push_str("</section>");
     }
 
     // ---- edifici
@@ -203,6 +228,21 @@ pub fn legend_html(st: &State) -> String {
                 fmt::pct((RECENT_MAX / 2.0) as f64),
                 fmt::pct(RECENT_MAX as f64)
             ));
+        }
+        Lens::Sales => {
+            let stops: Vec<String> = pal.sales.iter().map(|c| c.css()).collect();
+            h.push_str(&format!(
+                "<div class=\"lt\">{}</div><div class=\"ls\">{}<br><span class=\"help\">{}</span></div><div class=\"grad\" style=\"background:linear-gradient(90deg,{})\"></div><div class=\"ticks\">",
+                t.leg_sales,
+                fill(t.leg_sales_sub, &[&st.year_label()]),
+                t.leg_sales_help,
+                stops.join(",")
+            ));
+            for k in 0..5 {
+                let v = fmt::pct((SALES_MAX * k as f32 / 4.0) as f64);
+                h.push_str(&format!("<span>{v}{}</span>", if k == 4 { "+" } else { "" }));
+            }
+            h.push_str("</div>");
         }
     }
     // Sotto la nebbia (nessun edificio residenziale) si vede il terreno.

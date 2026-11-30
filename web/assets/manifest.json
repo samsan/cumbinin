@@ -1,8 +1,8 @@
 {
-  "built_at": "2026-11-29T11:00:32Z",
-  "bytes": 1896929,
+  "built_at": "2026-11-30T14:15:28Z",
+  "bytes": 1902582,
   "comuni": 215,
-  "format": 4,
+  "format": 5,
   "levels": [
     {
       "cells": 241,
@@ -20,6 +20,18 @@
       "cells": 77274,
       "size_m": 200.0
     }
+  ],
+  "ntn_years": [
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
   ],
   "places": 3064,
   "semesters": [
@@ -117,6 +129,14 @@
       "name": "OMI – quotazioni e perimetri ufficiali (download manuale dall'area riservata)",
       "url": "https://www.agenziaentrate.gov.it/portale/schede/fabbricatiterreni/omi/forniture-dati-omi",
       "version": "quotazioni 2019/1–2026/1; perimetri 2026/1"
+    },
+    {
+      "attribution": "Agenzia delle Entrate – OMI",
+      "id": "ntn_inbox",
+      "license": "CC BY 4.0",
+      "name": "OMI – volumi di compravendita delle abitazioni (NTN) per comune (download manuale dall'area riservata)",
+      "url": "https://www.agenziaentrate.gov.it/portale/schede/fabbricatiterreni/omi/forniture-dati-omi",
+      "version": "anni 2016–2025"
     }
   ],
   "zones": 724

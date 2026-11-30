@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::geom::{Poly, PolyIndex};
 use crate::istat::{self, Loc, Sez21};
+use crate::ntn;
 use crate::omi::{self, RESIDENTIAL};
 use crate::project::{now_rfc3339, write_atomic, Lock, Project};
 use crate::terrain::{flat_shade, PointGround, Terrain};
@@ -201,6 +202,7 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
     let (sez21, locs) = istat::load_sez21(p)?;
     let sez11 = istat::load_sez11(p)?;
     let omi_data = omi::load_normalized(p)?;
+    let ntn_rows = ntn::load_normalized(p)?;
     eprintln!(
         "  sezioni 2021: {}, sezioni 2011: {}, località: {}, quotazioni OMI: {}, perimetri OMI: {}",
         sez21.len(),
@@ -229,7 +231,19 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
         };
         comune_idx.insert(pc, comuni.len() as u16);
         let name_fur = fur_names.get(&pc).filter(|f| **f != name).map(|f| f.to_string());
-        comuni.push(Comune { istat: pc, name, name_fur, label: [0.0, 0.0], pop21: 0 });
+        comuni.push(Comune { istat: pc, name, name_fur, label: [0.0, 0.0], pop21: 0, abi21: 0, ntn: Vec::new() });
+    }
+
+    // ---------------------------------------------------------------- compravendite (NTN)
+    let ntn_years: Vec<u16> = ntn_rows.iter().map(|r| r.year).collect::<BTreeSet<_>>().into_iter().collect();
+    for c in &mut comuni {
+        c.ntn = vec![None; ntn_years.len()];
+    }
+    for r in &ntn_rows {
+        let (Some(pc), Ok(yi)) = (cat_to_procom.get(&r.cat), ntn_years.binary_search(&r.year)) else { continue };
+        if let Some(&ci) = comune_idx.get(pc) {
+            comuni[ci as usize].ntn[yi] = Some(r.ntn);
+        }
     }
 
     // ---------------------------------------------------------------- zone OMI
@@ -432,7 +446,9 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
         comuni[ci as usize].label = [x, y];
     }
     for sz in &sez21 {
-        comuni[comune_idx[&sz.pro_com] as usize].pop21 += sz.pop as u32;
+        let c = &mut comuni[comune_idx[&sz.pro_com] as usize];
+        c.pop21 += sz.pop as u32;
+        c.abi21 += sz.abi as u32;
     }
 
     // ---------------------------------------------------------------- livelli
@@ -549,7 +565,7 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
 
     // ---------------------------------------------------------------- metadati
     let tipologie = tip_codes.iter().map(|(c, n)| Tipologia { code: *c, name: n.to_string() }).collect();
-    let sources = source_infos(p, lock, &omi_data);
+    let sources = source_infos(p, lock, &omi_data, &ntn_years);
     let omi_published = lock.omi_latest_published.unwrap_or(0);
 
     let ds = Dataset {
@@ -566,6 +582,7 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
         sources,
         growth_ref,
         omi_published,
+        ntn_years,
     };
 
     // ---------------------------------------------------------------- riepilogo
@@ -710,12 +727,14 @@ fn build_places(
     places
 }
 
-fn source_infos(p: &Project, lock: &Lock, omi: &omi::OmiData) -> Vec<SourceInfo> {
+fn source_infos(p: &Project, lock: &Lock, omi: &omi::OmiData, ntn_years: &[u16]) -> Vec<SourceInfo> {
     p.cfg
         .sources
         .iter()
         .filter_map(|s| {
-            let version = if s.id.starts_with("omi_") {
+            let version = if s.id == "ntn_inbox" {
+                format!("anni {}–{}", ntn_years.first()?, ntn_years.last()?)
+            } else if s.id.starts_with("omi_") {
                 let sems: BTreeSet<u16> = omi.values.iter().filter(|v| v.fonte == s.priority).map(|v| v.sem).collect();
                 let psems: BTreeSet<u16> = omi.perimeters.iter().filter(|pm| pm.fonte == s.priority).map(|pm| pm.sem).collect();
                 let mut parts = Vec::new();
@@ -759,6 +778,7 @@ fn write_outputs(p: &Project, ds: &Dataset, summary: &BuildSummary) -> Result<()
         "semesters": ds.semesters.iter().map(|s| format_semester(*s)).collect::<Vec<_>>(),
         "levels": ds.levels.iter().map(|l| serde_json::json!({"size_m": l.size, "cells": l.cells.len()})).collect::<Vec<_>>(),
         "comuni": ds.comuni.len(),
+        "ntn_years": ds.ntn_years,
         "zones": ds.zones.len(),
         "places": ds.places.len(),
         "sources": ds.sources,

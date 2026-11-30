@@ -31,7 +31,7 @@ struct App {
     drag: Option<Drag>,
     pinch: Option<f64>,
     hits: Vec<SearchHit>,
-    /// Cella, generazione dei colori (cambia con lente, sezione, tipologia, semestre, tavolozza
+    /// Cella, generazione dei colori (cambia con lente, sezione, tipologia, periodo, tavolozza
     /// e stile) e lingua del pannello mostrato.
     panel_key: Option<(usize, u32, u32, Lang)>,
 }
@@ -238,10 +238,6 @@ async fn boot() -> Result<(), JsValue> {
     st.set_theme(storage_get(THEME_KEY).and_then(|s| Theme::from_code(&s)).unwrap_or_default());
     theme_page(st.theme);
 
-    let sem: HtmlInputElement = el("sem").dyn_into()?;
-    let n = st.ds.semesters.len();
-    sem.set_max(&n.saturating_sub(1).to_string());
-    sem.set_disabled(n <= 1);
 
     let renderer = render::Renderer::new()?;
     APP.with(|a| {
@@ -380,6 +376,7 @@ fn apply_lang(a: &mut App) {
         }
     }
     let _ = el("lenses").set_attribute("aria-label", t.lenses);
+    let _ = el("census").set_attribute("aria-label", t.more_lenses);
     for (i, lens) in Lens::ALL.iter().enumerate() {
         if let Ok(Some(b)) = doc().query_selector(&format!("[data-lens={}]", lens.code())) {
             let _ = b.set_attribute("title", &format!("{} ({})", t.lens_title[i], i + 1));
@@ -439,13 +436,30 @@ fn apply_lang(a: &mut App) {
 fn refresh_controls(a: &App) {
     let st = &a.st;
     el("legend").set_inner_html(&ui::legend_html(st));
-    set_text("semlabel", &st.sem_label());
+    // Linea del tempo: semestri OMI o anni delle compravendite, secondo la lente; senza storia
+    // resta ferma sull'anno dei dati (il cursore all'inizio: il censimento 2011 precede gli altri).
+    let (history, label, i) = (st.has_history(), st.time_label(), st.time_index());
+    let last = st.time_len().saturating_sub(1);
+    set_text("semlabel", &label);
     if let Ok(s) = el("sem").dyn_into::<HtmlInputElement>() {
-        s.set_value(&st.sem.to_string());
+        // Prima il massimo, poi il valore: il cursore lo limita al massimo che ha.
+        s.set_max(&last.to_string());
+        s.set_value(&i.to_string());
+        s.set_disabled(!history);
+        let _ = s.set_attribute("aria-valuetext", &label);
     }
-    let last = st.ds.semesters.len().saturating_sub(1);
-    set_flag(&el("semprev"), "disabled", st.sem == 0);
-    set_flag(&el("semnext"), "disabled", st.sem >= last);
+    set_flag(&el("semprev"), "disabled", !history || i == 0);
+    set_flag(&el("semnext"), "disabled", !history || i >= last);
+    // Compra / affitta e tipologia: solo per la lente del prezzo.
+    let omi = st.lens.by_market();
+    if let Ok(list) = doc().query_selector_all("[data-market], #tipbtn") {
+        for k in 0..list.length() {
+            if let Some(n) = list.get(k).and_then(|n| n.dyn_into::<Element>().ok()) {
+                set_flag(&n, "disabled", !omi);
+            }
+        }
+    }
+    let _ = el("omi").class_list().toggle_with_force("dim", !omi);
     set_text("tipname", ui::tip_texts(st, st.tip).0);
     if menu_open() {
         el("tipmenu").set_inner_html(&ui::tip_menu_html(st));
@@ -466,7 +480,6 @@ fn refresh_controls(a: &App) {
     pressed("[data-lang]", &|n| n.get_attribute("data-lang").and_then(|s| Lang::from_code(&s)) == Some(st.lang));
     pressed("#cvdbtn", &|_| st.cvd);
     pressed("#themebtn", &|_| st.theme == Theme::Antica);
-    let _ = el("timebox").class_list().toggle_with_force("dim", st.lens != Lens::Price);
 }
 
 /// Modifica lo stato, aggiorna i comandi e ridisegna.
@@ -510,11 +523,21 @@ fn toggle_theme() {
     }
 }
 
-/// Sezione, semestre o tipologia valgono per la lente prezzo, che diventa attiva.
-fn price_update(f: impl FnOnce(&mut State)) {
+/// Compra / affitta e tipologia: con le lenti del censimento sono disattivati, tasti compresi.
+fn market_update(f: impl FnOnce(&mut State)) {
     update(|st| {
-        f(st);
-        st.set_lens(Lens::Price);
+        if st.lens.by_market() {
+            f(st);
+        }
+    });
+}
+
+/// Linea del tempo: si muove solo se la lente ha una storia, anche da tastiera.
+fn time_update(f: impl FnOnce(&mut State)) {
+    update(|st| {
+        if st.has_history() {
+            f(st);
+        }
     });
 }
 
@@ -751,10 +774,11 @@ fn on_key(e: KeyboardEvent) {
         "1" => update(|st| st.set_lens(Lens::Price)),
         "2" => update(|st| st.set_lens(Lens::Age)),
         "3" => update(|st| st.set_lens(Lens::Recent)),
-        "[" | "," => price_update(|st| st.step_sem(-1)),
-        "]" | "." => price_update(|st| st.step_sem(1)),
-        "t" | "T" => price_update(|st| st.next_tip()),
-        "m" | "M" => price_update(|st| st.set_market(if st.market == Market::Sale { Market::Rent } else { Market::Sale })),
+        "4" => update(|st| st.set_lens(Lens::Sales)),
+        "[" | "," => time_update(|st| st.step_time(-1)),
+        "]" | "." => time_update(|st| st.step_time(1)),
+        "t" | "T" => market_update(|st| st.next_tip()),
+        "m" | "M" => market_update(|st| st.set_market(if st.market == Market::Sale { Market::Rent } else { Market::Sale })),
         "c" | "C" => toggle_cvd(),
         "p" | "P" => toggle_theme(),
         "l" | "L" => {
@@ -931,7 +955,7 @@ fn attach_events() {
             on::<MouseEvent>(&n.into(), "click", |e| {
                 let Some(b) = e.current_target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
                 if let Some(m) = b.get_attribute("data-market").and_then(|s| Market::from_code(&s)) {
-                    price_update(|st| st.set_market(m));
+                    market_update(|st| st.set_market(m));
                 }
                 if let Some(l) = b.get_attribute("data-lens").and_then(|s| Lens::from_code(&s)) {
                     update(|st| st.set_lens(l));
@@ -959,7 +983,7 @@ fn attach_events() {
             .and_then(|b| b.get_attribute("data-tip"))
             .and_then(|s| s.parse::<usize>().ok());
         if let Some(t) = tip {
-            price_update(|st| st.set_tip(t));
+            market_update(|st| st.set_tip(t));
             close_tip_menu(true);
         }
     });
@@ -987,18 +1011,18 @@ fn attach_events() {
         }
     });
 
-    // Semestre: cursore e pulsanti per passi precisi.
+    // Linea del tempo: cursore e pulsanti per passi precisi.
     on::<Event>(&el("sem").into(), "input", |e| {
         let v = e
             .target()
             .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
             .and_then(|s| s.value().parse::<usize>().ok());
         if let Some(s) = v {
-            price_update(|st| st.set_sem(s));
+            time_update(|st| st.set_time(s));
         }
     });
-    on_click("semprev", |_| price_update(|st| st.step_sem(-1)));
-    on_click("semnext", |_| price_update(|st| st.step_sem(1)));
+    on_click("semprev", |_| time_update(|st| st.step_time(-1)));
+    on_click("semnext", |_| time_update(|st| st.step_time(1)));
 
     // Ricerca.
     on::<Event>(&el("search").into(), "input", |e| {

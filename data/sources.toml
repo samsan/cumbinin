@@ -183,3 +183,20 @@ instructions = """
 4. Copia i file così come sono in data/inbox/omi/ e lancia `cumbinin-data update`. La cartella non è
    versionata: i nomi dei file dell'area riservata contengono il codice fiscale.
 """
+
+[[source]]
+id = "ntn_inbox"
+name = "OMI – volumi di compravendita delle abitazioni (NTN) per comune (download manuale dall'area riservata)"
+kind = "manual"
+license = "CC BY 4.0"
+attribution = "Agenzia delle Entrate – OMI"
+cadence = "annuale"
+homepage = "https://www.agenziaentrate.gov.it/portale/schede/fabbricatiterreni/omi/forniture-dati-omi"
+instructions = """
+1. Area riservata dell'Agenzia delle Entrate (SPID/CIE): Forniture dati OMI → Volumi di compravendita.
+2. Scarica un anno alla volta (ambito nazionale o regionale): ogni anno è uno ZIP con le tabelle
+   VALORI-RES (abitazioni), VALORI-COM, VALORI-PER e LISTA-COM; serve la prima.
+3. Copia gli ZIP in data/inbox/ntn/ (il nome non conta: l'anno si legge dalle tabelle) e lancia
+   `cumbinin-data update`. Nel catasto tavolare (TS, GO, parte di UD) l'OMI non conta le compravendite:
+   quei comuni restano senza dato.
+"""

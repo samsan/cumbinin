@@ -145,13 +145,34 @@ button, select, input { font: inherit; color: inherit; }
   cursor: pointer; color: var(--ink-2);
   font-family: var(--serif); font-size: 12.5px; letter-spacing: 0.04em;
 }
-.lenses button:hover, .pill:hover, .langs button:hover { color: var(--ink); border-color: var(--bronze); }
+.lenses button:hover, .pill:not(:disabled):hover, .langs button:hover { color: var(--ink); border-color: var(--bronze); }
 .lenses button.active, .langs button.active {
   color: var(--on-ink);
   background: var(--on-bg);
   border-color: var(--on-border);
   box-shadow: var(--on-glow);
 }
+
+/* Separatore prima delle lenti del censimento: filetto alto quasi quanto la barra, come quello
+   sotto di essa, interrotto da una gemma esagonale incastonata: bronzo e oro sullo scuro,
+   seppia e ceralacca sulla carta. */
+.divider {
+  position: relative; flex: none; align-self: stretch; width: 12px; margin: -8px 10px -8px 6px;
+  background: linear-gradient(180deg, transparent, var(--bronze-2) 25%, var(--bronze) calc(50% - 10px),
+    transparent calc(50% - 10px), transparent calc(50% + 10px), var(--bronze) calc(50% + 10px), var(--bronze-2) 75%,
+    transparent) center / 1px 100% no-repeat;
+}
+.divider::before, .divider::after {
+  content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.divider::before { width: 12px; height: 14px; background: var(--bronze-2); }
+.divider::after { width: 8px; height: 9px; background: var(--on-bg); }
+
+/* Dati OMI: compra / affitta e tipologia. Con le lenti del censimento sono spenti. */
+.omi { display: flex; align-items: center; gap: inherit; transition: opacity 0.2s; }
+.omi.dim { opacity: 0.45; }
+.omi :disabled { cursor: default; }
 
 /* Sezioni compra / affitta: interruttore a due metà, la sezione attiva in oro. */
 .market {
@@ -164,16 +185,17 @@ button, select, input { font: inherit; color: inherit; }
   padding: 5px 12px; cursor: pointer; color: var(--ink-2);
   font-family: var(--serif); font-size: 12.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
 }
-.market button:hover { color: var(--ink); }
+.market button:not(:disabled):hover { color: var(--ink); }
 .market button.active {
   color: var(--on-ink);
   background: var(--on-bg);
   box-shadow: var(--on-glow);
 }
 
-.timebox { display: flex; align-items: center; gap: 6px; transition: opacity 0.2s; }
-.timebox.dim { opacity: 0.45; }
-.timebox input[type="range"] { width: clamp(90px, 10vw, 200px); accent-color: var(--bronze); }
+/* Linea del tempo, in basso al centro. Senza storia è spenta, ma l'anno dei dati resta leggibile. */
+.timebox { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px 16px 1px; }
+.timebox input[type="range"] { width: min(440px, 36vw); accent-color: var(--bronze); }
+.timebox input[type="range"]:disabled { opacity: 0.45; }
 #semlabel { font-family: var(--serif); color: var(--gold); min-width: 52px; font-weight: 700; text-align: center; }
 .pill { color: var(--ink); white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .pill[aria-expanded="true"] { border-color: var(--bronze); }
@@ -183,7 +205,7 @@ button, select, input { font: inherit; color: inherit; }
 /* Solo tocco (telefoni, tablet): niente tastiera, quindi niente pulsante delle scorciatoie. */
 @media (hover: none) and (pointer: coarse) { #keysbtn { display: none; } }
 
-.tipbox { position: relative; margin-right: 4px; }
+.tipbox { position: relative; }
 .tipmenu {
   position: absolute; top: calc(100% + 8px); left: 0; z-index: 12;
   width: min(320px, calc(100vw - 24px)); padding: 6px;
@@ -348,14 +370,23 @@ button, select, input { font: inherit; color: inherit; }
 .zoom { position: fixed; right: 16px; bottom: calc(var(--foot-h) + 16px); display: flex; flex-direction: column; gap: 6px; z-index: 7; }
 #panel.open ~ .zoom { right: calc(min(380px, 100vw - 32px) + 28px); }
 
+/* Barra in basso: linea del tempo e crediti, con il filetto della barra in alto, capovolto. */
+#foot {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  background: var(--foot-bg);
+  border-top: 1px solid var(--line);
+  z-index: 6;
+}
+#foot::before {
+  content: ""; position: absolute; left: 0; right: 0; top: -4px; height: 3px;
+  background: linear-gradient(90deg, transparent, var(--bronze-2), var(--bronze), var(--bronze-2), transparent);
+  opacity: 0.7;
+}
 /* Avvertenza sempre leggibile; i crediti occupano il resto e, se serve, vanno a capo. */
 .attrib {
-  position: fixed; left: 0; right: 0; bottom: 0;
   display: flex; flex-wrap: wrap; gap: 2px 14px;
   padding: 5px 16px calc(5px + env(safe-area-inset-bottom, 0px));
   font-size: 11px; color: var(--muted);
-  background: var(--foot-bg);
-  z-index: 6;
 }
 .attrib .warn { color: var(--warn-ink); }
 .attrib .credits { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -400,24 +431,29 @@ kbd {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------------------------------------------------------------- schermi stretti */
-/* Barra su una riga fino ai portatili: via il badge (se non avvisa di dati nuovi) e le parole lunghe. */
-@media (max-width: 1420px) { .badge:not(.stale) { display: none; } }
-/* Con l'interruttore compra / affitta le lenti perdono il seguito prima, così la barra resta su una riga. */
-@media (max-width: 1690px) { .lenses .long { display: none; } }
-/* Fino ai portatili il cursore dei semestri si accorcia e lascia posto al pulsante dello stile. */
-@media (max-width: 1480px) { .timebox input[type="range"] { width: 90px; } }
+/* Barra su una riga fino ai portatili: via le parole lunghe delle lenti, poi il badge (se non
+   avvisa di dati nuovi). */
+@media (max-width: 1400px) { .badge:not(.stale) { display: none; } }
+@media (max-width: 1630px) { .lenses .long { display: none; } }
+/* Sotto i 1175 px vanno a capo i pulsanti di destra; appena sopra il telefono anche le lenti dopo
+   il separatore, e lì lui resterebbe da solo a inizio riga. */
+@media (min-width: 761px) and (max-width: 880px) { .divider { display: none; } }
 @media (max-width: 760px) {
   #topbar { gap: 6px 8px; padding-left: 12px; padding-right: 12px; }
   .brand { order: 0; }
   .brand small { display: none; }
   .right { order: 1; }
-  .market { order: 2; width: 100%; }
+  /* Righe: compra / affitta e tipologia; le tre lenti, col separatore prima del censimento. */
+  .omi { order: 2; width: 100%; }
+  .market { flex: 1; }
   .market button { flex: 1; padding: 6px 10px; }
-  .lenses { order: 3; width: 100%; flex-wrap: nowrap; }
-  .lenses button { padding: 5px 10px; font-size: 12px; flex: 1; }
+  .lenses { order: 3; flex: 1 1 auto; flex-wrap: nowrap; }
+  #census { flex-grow: 2; }
+  .lenses button { padding: 5px 10px; font-size: 12px; flex: 1 1 auto; white-space: nowrap; }
   .lenses .long { display: none; }
-  .timebox { order: 4; width: 100%; }
+  .divider { margin: -3px 0; }
   .pill { max-width: 38vw; padding: 5px 10px; font-size: 12px; }
+  .timebox { padding: 6px 12px 0; }
   .timebox input[type="range"] { flex: 1; min-width: 0; width: auto; }
   .badge { display: none; }
   .right { gap: 5px; }
@@ -439,6 +475,10 @@ kbd {
 }
 @media (max-width: 400px) {
   .sigil { display: none; }
+}
+/* Telefoni da 320 a 380 px: senza i simboli le quattro lenti stanno su una riga. */
+@media (max-width: 380px) {
+  [data-lens] > span[aria-hidden] { display: none; }
 }
 
 /* ---------------------------------------------------------------- stile "mappa antica" */

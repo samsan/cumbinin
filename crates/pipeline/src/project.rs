@@ -165,6 +165,11 @@ impl Project {
         self.root.join("data/inbox/omi")
     }
 
+    /// Volumi di compravendita OMI scaricati a mano (fonte `ntn_inbox`).
+    pub fn ntn_inbox_dir(&self) -> PathBuf {
+        self.root.join("data/inbox/ntn")
+    }
+
     fn lock_path(&self) -> PathBuf {
         self.root.join("data/sources.lock.json")
     }

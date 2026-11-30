@@ -18,20 +18,31 @@ pub enum Lens {
     Price,
     Age,
     Recent,
+    /// Volumi di compravendita: compravendite ogni 100 abitazioni, per comune e anno.
+    Sales,
 }
 
 impl Lens {
-    pub const ALL: [Lens; 3] = [Lens::Price, Lens::Age, Lens::Recent];
+    pub const ALL: [Lens; 4] = [Lens::Price, Lens::Age, Lens::Recent, Lens::Sales];
 
     /// Nome nei link (`#lente=age`) e negli attributi `data-lens`.
     pub fn code(self) -> &'static str {
-        ["price", "age", "recent"][self as usize]
+        ["price", "age", "recent", "sales"][self as usize]
     }
 
     pub fn from_code(s: &str) -> Option<Lens> {
         Lens::ALL.into_iter().find(|l| l.code() == s)
     }
+
+    /// Dati OMI: la lente dipende da compra / affitta e dalla tipologia. Le lenti del
+    /// censimento no, e con loro quei comandi sono disattivati.
+    pub fn by_market(self) -> bool {
+        self == Lens::Price
+    }
 }
+
+/// Anno dei dati delle lenti del censimento (epoca, edilizia recente): una sola data, niente storia.
+pub const CENSUS_YEAR: u16 = 2011;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -105,6 +116,8 @@ pub struct State {
     pub market: Market,
     pub tip: usize,
     pub sem: usize,
+    /// Anno dei volumi di compravendita: indice in `Dataset::ntn_years`.
+    pub year: usize,
     pub lang: Lang,
     /// Tavolozza per daltonici.
     pub cvd: bool,
@@ -143,6 +156,9 @@ pub struct State {
 }
 
 pub const RECENT_MAX: f32 = 0.30;
+/// Compravendite in un anno rispetto alle abitazioni: fondo scala, uguale per tutti gli anni
+/// (in FVG 2016–2025 la mediana dei comuni va dall'1 al 2%, il massimo è 4,4%).
+pub const SALES_MAX: f32 = 0.04;
 /// Da quanti semestri un valore OMI deve restare identico perché il pannello lo segnali come non recente.
 pub const STALE_SEMESTERS: usize = 4;
 /// Zoom massimo, in pixel per metro.
@@ -180,6 +196,7 @@ impl State {
             market: Market::Sale,
             tip: 0,
             sem: ds.semesters.len().saturating_sub(1),
+            year: ds.ntn_years.len().saturating_sub(1),
             lang: Lang::It,
             cvd: false,
             theme: Theme::Civ,
@@ -446,10 +463,43 @@ impl State {
         }
     }
 
-    /// Semestre precedente (`-1`) o successivo (`+1`), fermandosi agli estremi.
-    pub fn step_sem(&mut self, d: i32) {
-        let s = (self.sem as i32 + d).clamp(0, self.ds.semesters.len().saturating_sub(1) as i32);
-        self.set_sem(s as usize);
+    pub fn set_year(&mut self, year: usize) {
+        if year < self.ds.ntn_years.len() && year != self.year {
+            self.year = year;
+            self.recolor();
+        }
+    }
+
+    /// Passi della linea del tempo per la lente corrente: semestri OMI, anni delle compravendite,
+    /// una sola data per il censimento.
+    pub fn time_len(&self) -> usize {
+        match self.lens {
+            Lens::Price => self.ds.semesters.len(),
+            Lens::Sales => self.ds.ntn_years.len(),
+            Lens::Age | Lens::Recent => 1,
+        }
+    }
+
+    pub fn time_index(&self) -> usize {
+        match self.lens {
+            Lens::Price => self.sem,
+            Lens::Sales => self.year,
+            Lens::Age | Lens::Recent => 0,
+        }
+    }
+
+    pub fn set_time(&mut self, i: usize) {
+        match self.lens {
+            Lens::Price => self.set_sem(i),
+            Lens::Sales => self.set_year(i),
+            Lens::Age | Lens::Recent => {}
+        }
+    }
+
+    /// Passo precedente (`-1`) o successivo (`+1`) sulla linea del tempo, fermandosi agli estremi.
+    pub fn step_time(&mut self, d: i32) {
+        let i = (self.time_index() as i32 + d).clamp(0, self.time_len().saturating_sub(1) as i32);
+        self.set_time(i as usize);
     }
 
     /// Tipologia successiva, ricominciando dalla prima.
@@ -493,7 +543,17 @@ impl State {
             Lens::Price => Some(self.price_t(self.cell_value(c)?.mid)),
             Lens::Age => c.stats.as_ref()?.median_age_class().map(|k| k as f32),
             Lens::Recent => c.stats.as_ref()?.share_recent().map(|s| (s / RECENT_MAX).clamp(0.0, 1.0)),
+            // Dato del comune: lo stesso colore su tutti i suoi esagoni abitati.
+            Lens::Sales => self.sales_rate(c.comune as usize).map(|r| (r / SALES_MAX).clamp(0.0, 1.0)),
         }
+    }
+
+    /// Compravendite di abitazioni del comune nell'anno scelto, in rapporto alle abitazioni 2021.
+    /// `None` nel catasto tavolare, dove l'OMI non le conta.
+    pub fn sales_rate(&self, ci: usize) -> Option<f32> {
+        let c = self.ds.comuni.get(ci)?;
+        let ntn = c.ntn.get(self.year).copied().flatten()?;
+        (c.abi21 > 0).then(|| ntn / c.abi21 as f32)
     }
 
     pub fn recolor(&mut self) {
@@ -502,6 +562,7 @@ impl State {
             Lens::Price => (0..PRICE_BUCKETS).map(|i| ramp(pal.price, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
             Lens::Age => pal.age.to_vec(),
             Lens::Recent => (0..PRICE_BUCKETS).map(|i| ramp(pal.recent, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
+            Lens::Sales => (0..PRICE_BUCKETS).map(|i| ramp(pal.sales, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
         };
         let n = stops.len();
         // Tavolozza: [colori della lente, nessun dato, terreni, terreni nella nebbia × 3] × ombreggiatura.
@@ -568,7 +629,8 @@ impl State {
         self.comune_value = self.compute_comune_values();
     }
 
-    /// Valore del comune per il banner (prezzo medio, classe d'epoca mediana, quota recente).
+    /// Valore del comune per il banner (prezzo medio, classe d'epoca mediana, quota recente,
+    /// compravendite sulle abitazioni).
     fn compute_comune_values(&self) -> Vec<Option<f32>> {
         let n = self.ds.comuni.len();
         let Some(level) = self.ds.levels.last() else { return vec![None; n] };
@@ -587,6 +649,7 @@ impl State {
                     }
                 }
                 Lens::Age | Lens::Recent => ages[ci].iter_mut().zip(&s.age).for_each(|(a, v)| *a += v),
+                Lens::Sales => {}
             }
         }
         (0..n)
@@ -597,6 +660,7 @@ impl State {
                     let t: f32 = ages[ci].iter().sum();
                     (t > 0.0).then(|| (ages[ci][7] + ages[ci][8]) / t)
                 }
+                Lens::Sales => self.sales_rate(ci),
             })
             .collect()
     }
@@ -607,6 +671,7 @@ impl State {
             (Lens::Price, Some(v)) => self.fmt_value(v),
             (Lens::Age, Some(v)) => AGE_SHORT[(v as usize).min(8)].to_string(),
             (Lens::Recent, Some(v)) => fmt::pct(v as f64),
+            (Lens::Sales, Some(v)) => fmt::pct1(v as f64),
         }
     }
 
@@ -616,12 +681,32 @@ impl State {
             (Lens::Price, Some(v)) => self.price_color(v),
             (Lens::Age, Some(v)) => self.pal().age[(v as usize).min(8)],
             (Lens::Recent, Some(v)) => ramp(self.pal().recent, v / RECENT_MAX),
+            (Lens::Sales, Some(v)) => ramp(self.pal().sales, v / SALES_MAX),
         }
     }
 
     /// Semestre corrente, "2026/1".
     pub fn sem_label(&self) -> String {
         self.ds.semesters.get(self.sem).map(|s| format_semester(*s)).unwrap_or_else(|| "—".into())
+    }
+
+    /// Anno delle compravendite scelto, "2025".
+    pub fn year_label(&self) -> String {
+        self.ds.ntn_years.get(self.year).map(|y| y.to_string()).unwrap_or_else(|| "—".into())
+    }
+
+    /// La linea del tempo si muove solo se la lente corrente ha una storia (semestri OMI, anni NTN).
+    pub fn has_history(&self) -> bool {
+        self.time_len() > 1
+    }
+
+    /// Periodo sulla linea del tempo: semestre, anno delle compravendite o anno del censimento.
+    pub fn time_label(&self) -> String {
+        match self.lens {
+            Lens::Price => self.sem_label(),
+            Lens::Sales => self.year_label(),
+            Lens::Age | Lens::Recent => CENSUS_YEAR.to_string(),
+        }
     }
 
     /// Serie storica (min, medio, max) della cella per il mercato e la tipologia correnti.
@@ -873,9 +958,11 @@ mod tests {
             semesters: vec![20182],
             tipologie: vec![Tipologia { code: 20, name: "Abitazioni civili".into() }],
             comuni: vec![
-                Comune { istat: 93037, name: "Sacile".into(), name_fur: Some("Sacîl".into()), label: [0.0, 0.0], pop21: 5000 },
-                Comune { istat: 30129, name: "Udine".into(), name_fur: Some("Udin".into()), label: [866.0, 0.0], pop21: 99000 },
+                Comune { istat: 93037, name: "Sacile".into(), name_fur: Some("Sacîl".into()), label: [0.0, 0.0], pop21: 5000, abi21: 2000, ntn: vec![Some(40.0), Some(58.0)] },
+                // Senza compravendite, come i comuni del catasto tavolare.
+                Comune { istat: 30129, name: "Udine".into(), name_fur: Some("Udin".into()), label: [866.0, 0.0], pop21: 99000, abi21: 50000, ntn: vec![None, None] },
             ],
+            ntn_years: vec![2024, 2025],
             zones: vec![
                 OmiZone { comune: 0, code: "D1".into(), fascia: "D".into(), descr: "BORGATE CONURBATE CORNADELLA, RONCHE".into(), quotes: vec![vec![Some(q)]] },
                 OmiZone { comune: 1, code: "B1".into(), fascia: "B".into(), descr: "CENTRO".into(), quotes: vec![vec![None]] },
@@ -998,13 +1085,52 @@ mod tests {
     #[test]
     fn semester_and_type_stepping() {
         let mut st = State::new(tiny_dataset(), 800.0, 600.0);
-        st.step_sem(1);
+        st.step_time(1);
         assert_eq!(st.sem, 0, "un solo semestre: resta fermo");
         st.next_tip();
         assert_eq!(st.tip, 0, "una sola tipologia: resta ferma");
         let gen = st.color_gen;
         st.set_cvd(true);
         assert!(st.color_gen != gen && st.pal().price[0] == COLORBLIND.price[0]);
+    }
+
+    #[test]
+    fn timeline_follows_the_lens() {
+        let mut ds = tiny_dataset();
+        ds.semesters = vec![20252, 20261];
+        let mut st = State::new(ds, 800.0, 600.0);
+        st.set_sem(1);
+        assert!(st.has_history() && st.lens.by_market());
+        assert_eq!(st.time_label(), "2026/1");
+        for lens in [Lens::Age, Lens::Recent] {
+            st.set_lens(lens);
+            assert!(!st.has_history() && !st.lens.by_market());
+            assert_eq!(st.time_label(), "2011", "dati del solo censimento 2011");
+        }
+        st.set_lens(Lens::Sales);
+        assert!(st.has_history() && !st.lens.by_market());
+        assert_eq!(st.time_label(), "2025", "compravendite: parte dall'ultimo anno");
+        st.step_time(-1);
+        st.step_time(-1);
+        assert_eq!((st.year, st.sem, st.time_label().as_str()), (0, 1, "2024"), "si ferma al primo anno, il semestre non cambia");
+        st.set_lens(Lens::Price);
+        assert_eq!((st.sem, st.time_label().as_str()), (1, "2026/1"), "il semestre scelto resta");
+        assert!(!State::new(tiny_dataset(), 800.0, 600.0).has_history(), "un solo semestre: niente da scorrere");
+    }
+
+    #[test]
+    fn sales_rate_per_comune() {
+        let mut ds = tiny_dataset();
+        ds.levels[0].cells[1].stats = ds.levels[0].cells[0].stats.clone();
+        let mut st = State::new(ds, 800.0, 600.0);
+        st.set_lens(Lens::Sales);
+        assert_eq!(st.comune_value_text(0), "2,9%", "58 compravendite su 2000 abitazioni");
+        assert_eq!(st.comune_value_text(1), "—");
+        let bucket = |st: &State, i: usize| st.cell_color[0][i] as usize / NSHADE;
+        assert_eq!(bucket(&st, 1), PRICE_BUCKETS, "abitato, senza dato");
+        let b2025 = bucket(&st, 0);
+        st.set_year(0);
+        assert!(bucket(&st, 0) < b2025, "meno compravendite nel 2024, colore più basso");
     }
 
     #[test]

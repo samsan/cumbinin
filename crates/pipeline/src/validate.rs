@@ -140,5 +140,31 @@ fn check(ds: &Dataset, s: &BuildSummary) -> (Vec<String>, Vec<String>) {
         warnings.push(format!("buchi nella serie OMI: {}", gaps.join(", ")));
     }
 
+    // 7. Compravendite (NTN): comuni coperti nell'ultimo anno e valori plausibili.
+    match ds.ntn_years.last() {
+        Some(year) => {
+            let last = ds.ntn_years.len() - 1;
+            let with = ds.comuni.iter().filter(|c| c.ntn.get(last).copied().flatten().is_some()).count();
+            // Il catasto tavolare (TS, GO, parte di UD) esclude 43 comuni su 215: oltre la metà senza dati è un errore.
+            let msg = format!("compravendite NTN {year}: {with}/{} comuni con dati (senza: catasto tavolare)", ds.comuni.len());
+            if with * 2 < ds.comuni.len() {
+                errors.push(msg);
+            } else {
+                eprintln!("  ✓ {msg}");
+            }
+            let odd: Vec<String> = ds
+                .comuni
+                .iter()
+                .flat_map(|c| c.ntn.iter().zip(&ds.ntn_years).filter_map(move |(v, y)| Some((c, (*v)?, y))))
+                .filter(|(c, v, _)| *v < 0.0 || *v > c.abi21.max(1) as f32 * 0.2)
+                .map(|(c, v, y)| format!("{} {y}: {v} su {} abitazioni", c.name, c.abi21))
+                .collect();
+            if !odd.is_empty() {
+                warnings.push(format!("compravendite oltre il 20% delle abitazioni: {}", odd.iter().take(8).cloned().collect::<Vec<_>>().join("; ")));
+            }
+        }
+        None => warnings.push("nessun volume di compravendita (NTN): manca data/normalized/ntn_res.csv".into()),
+    }
+
     (errors, warnings)
 }

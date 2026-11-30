@@ -35,6 +35,8 @@ pub struct Palette {
     pub age: [Rgb; 9],
     /// Quota di edifici recenti: da nulla a molta.
     pub recent: &'static [Rgb],
+    /// Compravendite ogni 100 abitazioni: da poche a molte.
+    pub sales: &'static [Rgb],
     /// Terreno sotto la nebbia, nell'ordine di [`crate::model::Relief`]: pianura, collina,
     /// montagna, alta montagna, acqua. Grigi (l'acqua grigio ardesia): sulla mappa il colore
     /// è riservato ai dati, il terreno si riconosce dall'ombreggiatura e dai simboli.
@@ -76,6 +78,8 @@ pub const STANDARD: Palette = Palette {
     ],
     // Dall'indaco (nulla) al giallo-lime (molto recente).
     recent: &[Rgb::hex(0x3b4d7a), Rgb::hex(0x3f7f8f), Rgb::hex(0x5fae6e), Rgb::hex(0xa8d65a), Rgb::hex(0xf2f07a)],
+    // Dal viola spento (poche) all'oro (molte).
+    sales: &[Rgb::hex(0x3d2c66), Rgb::hex(0x7b3f86), Rgb::hex(0xc0517a), Rgb::hex(0xec7f58), Rgb::hex(0xf6c56f)],
     terrain: TERRAIN,
     nodata: NODATA,
     backdrop: OCEAN,
@@ -102,6 +106,7 @@ pub const COLORBLIND: Palette = Palette {
         Rgb::hex(0xfde725),
     ],
     recent: &VIRIDIS,
+    sales: &VIRIDIS,
     terrain: [TERRAIN[0], TERRAIN[1], TERRAIN[2], TERRAIN[3], Rgb::hex(0x1c2630)],
     nodata: NODATA,
     backdrop: OCEAN,
@@ -176,6 +181,8 @@ pub const ANTICA: Palette = Palette {
     ],
     // Dal verde pallido (nulla) al verde bosco (molto recente).
     recent: &[Rgb::hex(0xc4b987), Rgb::hex(0x9daa64), Rgb::hex(0x6c9450), Rgb::hex(0x3f7748), Rgb::hex(0x1f5640)],
+    // Inchiostro violetto, dal rosato (poche) al violetto scuro (molte).
+    sales: &[Rgb::hex(0xcfb3a6), Rgb::hex(0xb98f98), Rgb::hex(0x956a87), Rgb::hex(0x6f4670), Rgb::hex(0x4a2a56)],
     terrain: ANTICA_TERRAIN,
     nodata: Rgb::hex(0x8f949c),
     backdrop: Rgb::hex(0xcdb78a),
@@ -197,11 +204,12 @@ const CIVIDIS: [Rgb; 9] = [
     Rgb::hex(0xd6c24f),
 ];
 
-/// Per daltonici sulla pergamena: prezzo e quota recente dalla paglia (poco) all'ardesia (molto).
+/// Per daltonici sulla pergamena: prezzo, quota recente e compravendite dalla paglia (poco) all'ardesia (molto).
 pub const ANTICA_CB: Palette = Palette {
     price: &[CIVIDIS[8], CIVIDIS[7], CIVIDIS[5], CIVIDIS[4], CIVIDIS[3], CIVIDIS[1], CIVIDIS[0]],
     age: CIVIDIS,
     recent: &[CIVIDIS[8], CIVIDIS[6], CIVIDIS[4], CIVIDIS[2], CIVIDIS[0]],
+    sales: &[CIVIDIS[8], CIVIDIS[6], CIVIDIS[4], CIVIDIS[2], CIVIDIS[0]],
     terrain: ANTICA_TERRAIN,
     nodata: Rgb::hex(0x8f949c),
     backdrop: Rgb::hex(0xcdb78a),
