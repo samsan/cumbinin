@@ -11,3 +11,7 @@ Per ogni area mostra:
 - l'edilizia recente.
 
 > ⚠ È un esperimento non ufficiale: i valori sono indicativi. Per decidere, verifica sempre i dati ufficiali.
+
+![](screenshots/s01.png)
+
+![](screenshots/s02.png)
