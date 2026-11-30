@@ -127,9 +127,6 @@ pub struct State {
     pub cell_color: Vec<Vec<u16>>,
     /// Come `cell_color`, per le celle di nebbia attorno all'area.
     pub fog_color: Vec<Vec<u16>>,
-    /// Con lo stile ad acquerello (`MapStyle::wash`): il terreno di ogni cella, abitate comprese,
-    /// che sta sotto il colore del dato. Vuoto con lo stile a colore pieno.
-    pub ground_color: Vec<Vec<u16>>,
     pub palette: Vec<String>,
     /// Cresce a ogni `recolor`: invalida la mappa già disegnata.
     pub color_gen: u32,
@@ -195,7 +192,6 @@ impl State {
             comune_upper: Vec::new(),
             cell_color: Vec::new(),
             fog_color: Vec::new(),
-            ground_color: Vec::new(),
             palette: Vec::new(),
             color_gen: 0,
             comune_value: Vec::new(),
@@ -229,18 +225,6 @@ impl State {
 
     pub fn style(&self) -> &'static MapStyle {
         self.theme.style()
-    }
-
-    /// Un colore dei dati come appare sulla mappa: con l'acquerello, steso sulla pianura.
-    /// Legenda, banner e pannello lo usano per avere gli stessi colori della mappa.
-    pub fn shown(&self, c: Rgb) -> Rgb {
-        match self.style().wash {
-            None => c,
-            Some(a) => {
-                let paper = self.pal().terrain[Relief::Plain as usize];
-                paper.mix(paper.multiply(c), a as f32)
-            }
-        }
     }
 
     pub fn set_lang(&mut self, lang: Lang) {
@@ -578,23 +562,6 @@ impl State {
                     .collect()
             })
             .collect();
-        self.ground_color = match self.style().wash {
-            None => Vec::new(),
-            Some(_) => self
-                .ds
-                .levels
-                .iter()
-                .map(|l| {
-                    l.cells
-                        .iter()
-                        .map(|c| {
-                            let (b, k) = terrain(&c.ground);
-                            code(b, k)
-                        })
-                        .collect()
-                })
-                .collect(),
-        };
         self.cell_color = cell_color;
         self.comune_color = self.civ_idx.iter().map(|&k| pal.civ[k as usize]).collect();
         self.color_gen = self.color_gen.wrapping_add(1);
@@ -1041,28 +1008,20 @@ mod tests {
     }
 
     #[test]
-    fn old_map_style_washes_data_over_terrain() {
+    fn old_map_style_palettes_and_borders() {
         let mut st = State::new(tiny_dataset(), 800.0, 600.0);
-        let c = st.pal().price[3];
-        assert_eq!(st.shown(c), c, "stile scuro: colori pieni, nessun terreno sotto i dati");
-        assert!(st.ground_color.is_empty());
         let (gen, civ) = (st.color_gen, st.comune_color.clone());
         st.set_theme(Theme::Antica);
         assert!(st.color_gen != gen && st.pal().price[0] == ANTICA.price[0]);
         st.set_cvd(true);
         assert_eq!(st.pal().age, ANTICA_CB.age);
         assert!(st.comune_color != civ && st.comune_color[0] != st.comune_color[1], "confini nei toni della carta, vicini ancora diversi");
-        // Sotto la cella abitata c'è il suo terreno (pianura); quella disabitata è terreno comunque.
+        // Dati a colore pieno, come nello stile scuro: la cella abitata ha il colore della lente.
         let n = st.palette.len() / NSHADE - 21;
-        assert_eq!(st.ground_color[0][0] as usize, (n + 1 + Relief::Plain as usize) * NSHADE + FLAT_SHADE);
-        assert_eq!(st.ground_color[0][1], st.cell_color[0][1]);
-        // Il colore mostrato sta tra la carta e il colore del dato steso su di essa.
-        let (paper, c) = (st.pal().terrain[0], st.pal().price[0]);
-        let s = st.shown(c);
-        assert!(s != c && s.0 < paper.0 && s.1 < paper.1 && s.2 < paper.2);
+        assert!((st.cell_color[0][0] as usize / NSHADE) < n);
         st.set_theme(Theme::Civ);
         st.set_cvd(false);
-        assert!(st.comune_color == civ && st.ground_color.is_empty());
+        assert_eq!(st.comune_color, civ);
     }
 
     #[test]

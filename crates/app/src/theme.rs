@@ -67,9 +67,6 @@ pub struct MapStyle {
     pub select: (&'static str, &'static str, &'static str),
     /// Mirino: (colore, spessore), dal sotto al sopra.
     pub crosshair: [(&'static str, f64); 2],
-    /// `None`: dati a colore pieno. `Some(a)`: sotto ogni esagono abitato c'è il terreno coi suoi
-    /// simboli, e il dato ci si stende sopra in "moltiplica" con opacità `a`, come un acquerello.
-    pub wash: Option<f64>,
 }
 
 pub const CIV: MapStyle = MapStyle {
@@ -98,7 +95,6 @@ pub const CIV: MapStyle = MapStyle {
     hover: "rgba(255,255,255,0.9)",
     select: ("#ffe68a", "rgba(255,220,120,1)", "rgba(255,240,190,0.25)"),
     crosshair: [("rgba(5,8,12,0.8)", 4.0), ("#ffd35c", 2.0)],
-    wash: None,
 };
 
 /// Pergamena, inchiostro seppia e rosso, lettere onciali e corsivo da libro.
@@ -128,7 +124,6 @@ pub const ANTICA: MapStyle = MapStyle {
     hover: "rgba(40,26,12,0.85)",
     select: ("#8c1c13", "rgba(140,28,19,0.55)", "rgba(255,248,225,0.3)"),
     crosshair: [("rgba(250,242,220,0.9)", 4.0), ("#8c1c13", 2.0)],
-    wash: Some(0.8),
 };
 
 #[cfg(test)]
@@ -141,6 +136,5 @@ mod tests {
             assert_eq!(Theme::from_code(t.code()), Some(t));
         }
         assert_eq!(Theme::from_code("tolkien"), None);
-        assert!(Theme::Civ.style().wash.is_none() && Theme::Antica.style().wash.is_some());
     }
 }

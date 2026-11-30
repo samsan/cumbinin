@@ -5,8 +5,7 @@
 //! - `fx`: contorni di passaggio del mouse e di selezione e mirino da tastiera, ridisegnati a ogni frame.
 //!
 //! Attorno all'area c'è la nebbia (terre vicine e mare): solo terreno, sfumato verso il mare.
-//! Font e colori vengono dallo stile del sito ([`crate::theme::MapStyle`]); con la mappa
-//! antica i dati si stendono in trasparenza sopra il terreno e i suoi simboli.
+//! Font e colori vengono dallo stile del sito ([`crate::theme::MapStyle`]).
 //!
 //! Prestazioni del ridisegno: si visitano solo le righe di esagoni visibili, gli esagoni
 //! sono raggruppati per colore (un `fill()` per colore, ombreggiatura del rilievo già nel
@@ -253,8 +252,6 @@ impl Renderer {
 
         let sty = st.style();
         let mut vis = Vec::new();
-        // Con l'acquerello: il terreno va in `vis`, il colore dei dati abitati qui, sopra.
-        let mut washes = Vec::new();
         let mut glyphs = Vec::new();
         let mut fog_glyphs = Vec::new();
         // Simbolo del terreno; con esagoni piccoli uno ogni due celle circa: niente effetto "seghettato".
@@ -267,18 +264,9 @@ impl Renderer {
             let Some((sx, sy)) = screen(i) else { continue };
             let c = &level.cells[i];
             // Celle quasi tutte d'acqua velate, ma solo se sono terreno: un dato ha sempre il suo colore pieno.
-            let dim = c.land < 0.35 && !c.inhabited();
-            if sty.wash.is_some() {
-                vis.push(Vis { code: st.ground_color[l][i], dim, sx, sy });
-                if c.inhabited() {
-                    washes.push(Vis { code: st.cell_color[l][i], dim: false, sx, sy });
-                }
+            vis.push(Vis { code: st.cell_color[l][i], dim: c.land < 0.35 && !c.inhabited(), sx, sy });
+            if !c.inhabited() {
                 glyphs.extend(glyph(c.ground.relief(), c.q, c.r, sx, sy));
-            } else {
-                vis.push(Vis { code: st.cell_color[l][i], dim, sx, sy });
-                if !c.inhabited() {
-                    glyphs.extend(glyph(c.ground.relief(), c.q, c.r, sx, sy));
-                }
             }
         }
         for i in fog_range {
@@ -319,7 +307,18 @@ impl Renderer {
             ctx.stroke();
         }
 
-        fill_hexes(ctx, &st.palette, &mut vis, &fill_c, 1.0);
+        // Riempimento: un path per colore.
+        vis.sort_unstable_by_key(|v| (v.code, v.dim));
+        for group in vis.chunk_by(|a, b| (a.code, a.dim) == (b.code, b.dim)) {
+            ctx.set_fill_style_str(&st.palette[group[0].code as usize]);
+            ctx.set_global_alpha(if group[0].dim { 0.6 } else { 1.0 });
+            ctx.begin_path();
+            for v in group {
+                hex_path(ctx, v.sx, v.sy, &fill_c);
+            }
+            ctx.fill();
+        }
+        ctx.set_global_alpha(1.0);
 
         // Reticolo (tre lati per cella: gli altri tre li disegna il vicino) e rilievo "a tessera".
         if r >= 5.0 {
@@ -352,14 +351,6 @@ impl Renderer {
         ctx.set_global_alpha(sty.fog_glyphs);
         draw_glyphs(ctx, sty, &fog_glyphs, r);
         ctx.set_global_alpha(1.0);
-
-        // Acquerello: il dato si stende sul terreno, che resta visibile sotto. Esagoni esatti,
-        // senza la sovrapposizione del riempimento: in "moltiplica" farebbe righe scure tra i colori.
-        if let Some(a) = sty.wash {
-            let _ = ctx.set_global_composite_operation("multiply");
-            fill_hexes(ctx, &st.palette, &mut washes, &line_c, a);
-            let _ = ctx.set_global_composite_operation("source-over");
-        }
 
         // Confini tra zone OMI con la lente prezzo: un trattino al centro di ogni lato
         // (`setLineDash` costerebbe molto di più).
@@ -410,7 +401,7 @@ impl Renderer {
                 if placed.iter().any(|q| q.hits(&rect, 2.0)) {
                     continue;
                 }
-                let dark = luminance(st.shown(st.price_color(p.mid))) > 150.0;
+                let dark = luminance(st.price_color(p.mid)) > 150.0;
                 ctx.set_fill_style_str(if dark { sty.number_text.0 } else { sty.number_text.1 });
                 let _ = ctx.fill_text(&text, sx, sy);
             }
@@ -485,7 +476,7 @@ impl Renderer {
         ctx.set_text_baseline("middle");
         ctx.set_text_align("center");
         for b in &banners {
-            let vc = st.shown(st.comune_value_color(b.ci));
+            let vc = st.comune_value_color(b.ci);
             ctx.begin_path();
             round_rect(ctx, b.x0 + 2.0, b.y0 + 2.0, b.cap_w, h - 4.0, (h - 4.0) / 2.0);
             ctx.set_fill_style_str(&vc.css());
@@ -613,21 +604,6 @@ fn by_color<T>(items: impl IntoIterator<Item = (Rgb, T)>) -> Vec<(Rgb, Vec<T>)> 
 
 fn text_w(ctx: &Ctx, s: &str) -> f64 {
     ctx.measure_text(s).map(|m| m.width()).unwrap_or(8.0 * s.len() as f64)
-}
-
-/// Riempimento: un path per colore, con opacità `alpha` (le celle velate a 0,6 di quella).
-fn fill_hexes(ctx: &Ctx, palette: &[String], vis: &mut [Vis], c: &[(f64, f64); 6], alpha: f64) {
-    vis.sort_unstable_by_key(|v| (v.code, v.dim));
-    for group in vis.chunk_by(|a, b| (a.code, a.dim) == (b.code, b.dim)) {
-        ctx.set_fill_style_str(&palette[group[0].code as usize]);
-        ctx.set_global_alpha((if group[0].dim { 0.6 } else { 1.0 }) * alpha);
-        ctx.begin_path();
-        for v in group {
-            hex_path(ctx, v.sx, v.sy, c);
-        }
-        ctx.fill();
-    }
-    ctx.set_global_alpha(1.0);
 }
 
 /// Sotto-percorso esagonale (il `fill()` chiude da sé i sotto-percorsi).

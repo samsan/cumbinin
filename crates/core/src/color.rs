@@ -25,12 +25,6 @@ impl Rgb {
     pub fn lighten(self, t: f32) -> Rgb {
         self.mix(Rgb(255, 255, 255), t)
     }
-
-    /// Colore steso sopra `self` in "moltiplica", come un acquerello sulla carta.
-    pub fn multiply(self, o: Rgb) -> Rgb {
-        let m = |a: u8, b: u8| ((a as u32 * b as u32 + 127) / 255) as u8;
-        Rgb(m(self.0, o.0), m(self.1, o.1), m(self.2, o.2))
-    }
 }
 
 /// Colori delle lenti e del terreno: c'è una tavolozza normale e una per daltonici.
@@ -137,8 +131,7 @@ pub const CIV_COLORS: [Rgb; 12] = [
     Rgb::hex(0xff9f9f),
 ];
 
-/// "Mappa antica": terreno color pergamena, con l'ombreggiatura del rilievo che resta visibile
-/// sotto i dati, stesi sopra come acquerelli (vedi `MapStyle::wash` nell'app).
+/// "Mappa antica": terreno color pergamena.
 const ANTICA_TERRAIN: [Rgb; 5] = [Rgb::hex(0xeadcb6), Rgb::hex(0xe1cf9f), Rgb::hex(0xd6c49b), Rgb::hex(0xe8e1cc), Rgb::hex(0xb3c4bd)];
 
 /// Confini comunali in tinte da mappa colorata a mano.
@@ -237,13 +230,6 @@ mod tests {
         assert_eq!(ramp(p, 1.0), p[6]);
         assert_eq!(ramp(p, 2.0), p[6]);
         assert_eq!(ramp(p, f32::NAN), NODATA);
-    }
-
-    #[test]
-    fn multiply_keeps_white_and_black() {
-        let c = Rgb::hex(0x4e8a86);
-        assert_eq!(Rgb(255, 255, 255).multiply(c), c);
-        assert_eq!(Rgb(0, 0, 0).multiply(c), Rgb(0, 0, 0));
     }
 
     #[test]
