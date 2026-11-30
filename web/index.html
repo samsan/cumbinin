@@ -6,6 +6,8 @@
   <title>Cumbinin</title>
   <meta name="description" content="Mappa esagonale dei prezzi delle case in Friuli Venezia Giulia, da dati open OMI e ISTAT">
   <link rel="stylesheet" href="style.css">
+  <!-- Lo stile scelto (vedi web.rs) prima del primo disegno, senza lampo dello stile scuro. -->
+  <script>try { if (localStorage.getItem('cumbinin.theme') === 'antica') document.documentElement.dataset.theme = 'antica'; } catch (e) {}</script>
   <!-- Installabile come app (PWA): manifest, icone e service worker (sw.js). -->
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0a1622">
@@ -58,6 +60,8 @@
       <button id="cvdbtn" class="icon" aria-pressed="false" aria-label="Colori per daltonici"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button>
       <button id="keysbtn" class="icon" aria-label="Scorciatoie da tastiera">?</button>
       <button id="infobtn" class="icon" aria-label="Fonti">i</button>
+      <!-- Stile del sito: scuro o mappa antica. -->
+      <button id="themebtn" class="icon" aria-pressed="false" aria-label="Mappa antica"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M1.5 3.6 5.5 2l5 1.6 4-1.6v10.4l-4 1.6-5-1.6-4 1.6zM5.5 2v10.4M10.5 3.6V14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
     </div>
     <!-- Nella barra: sul telefono diventa la sua ultima riga, sul computer sta sotto, sopra la mappa. -->
     <div class="searchbox">

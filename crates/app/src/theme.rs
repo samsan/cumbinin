@@ -1,0 +1,146 @@
+//! I due stili del sito: "Civ" (scuro, il primo) e "mappa antica" (pergamena e inchiostro).
+//! Qui l'aspetto della mappa disegnata su canvas; i colori dei dati sono in
+//! `cumbinin_core::color`, quelli della pagina in `style.css` (`[data-theme="antica"]`).
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Theme {
+    #[default]
+    Civ,
+    Antica,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 2] = [Theme::Civ, Theme::Antica];
+
+    /// Nome nei link (`#stile=antica`), nella memoria del browser e in `data-theme`.
+    pub fn code(self) -> &'static str {
+        ["civ", "antica"][self as usize]
+    }
+
+    pub fn from_code(s: &str) -> Option<Theme> {
+        Theme::ALL.into_iter().find(|t| t.code() == s)
+    }
+
+    pub fn style(self) -> &'static MapStyle {
+        match self {
+            Theme::Civ => &CIV,
+            Theme::Antica => &ANTICA,
+        }
+    }
+}
+
+/// Font e colori del disegno della mappa.
+pub struct MapStyle {
+    /// Colore della barra del browser (`<meta name="theme-color">`).
+    pub chrome: &'static str,
+    pub name_font: &'static str,
+    pub value_font: &'static str,
+    pub place_font: &'static str,
+    /// Famiglia dei €/m² sugli esagoni.
+    pub number_family: &'static str,
+    /// Alone del confine dell'area: (spessore relativo, colore), dal più largo.
+    pub outline: [(f64, &'static str); 3],
+    /// Reticolo con esagoni grandi e piccoli.
+    pub grid: (&'static str, &'static str),
+    /// Lati superiori più chiari ("tessera"); niente sulla carta.
+    pub bevel: Option<&'static str>,
+    pub zone_edge: &'static str,
+    pub border_shadow: &'static str,
+    /// Monti: lato in luce, lato in ombra, contorno a inchiostro (facoltativo), neve.
+    pub mount: (&'static str, &'static str, Option<&'static str>, &'static str),
+    pub hills: &'static str,
+    pub waves: &'static str,
+    /// Trasparenza dei simboli del terreno nella nebbia.
+    pub fog_glyphs: f64,
+    pub banner_shadow: &'static str,
+    pub banner_bg: &'static str,
+    pub banner_ink: &'static str,
+    pub flag_ring: &'static str,
+    /// Testo scuro e chiaro sulla capsula del valore e sugli esagoni.
+    pub cap_text: (&'static str, &'static str),
+    pub number_text: (&'static str, &'static str),
+    pub place_halo: &'static str,
+    /// Località maggiori e minori.
+    pub place_ink: (&'static str, &'static str),
+    pub hover: &'static str,
+    /// Selezione: contorno, alone, velo.
+    pub select: (&'static str, &'static str, &'static str),
+    /// Mirino: (colore, spessore), dal sotto al sopra.
+    pub crosshair: [(&'static str, f64); 2],
+    /// `None`: dati a colore pieno. `Some(a)`: sotto ogni esagono abitato c'è il terreno coi suoi
+    /// simboli, e il dato ci si stende sopra in "moltiplica" con opacità `a`, come un acquerello.
+    pub wash: Option<f64>,
+}
+
+pub const CIV: MapStyle = MapStyle {
+    chrome: "#0a1622",
+    name_font: "600 11.5px Cinzel, Georgia, serif",
+    value_font: "700 11px system-ui, sans-serif",
+    place_font: "italic 500 12px Georgia, 'Times New Roman', serif",
+    number_family: "system-ui, sans-serif",
+    outline: [(4.0, "rgba(150,205,240,0.08)"), (2.2, "rgba(150,205,240,0.16)"), (1.0, "rgba(150,205,240,0.45)")],
+    grid: ("rgba(10,14,20,0.42)", "rgba(10,14,20,0.28)"),
+    bevel: Some("rgba(255,250,235,0.10)"),
+    zone_edge: "rgba(255,248,225,0.55)",
+    border_shadow: "rgba(5,8,12,0.65)",
+    mount: ("#857b6c", "#4b443a", None, "#dfe4e8"),
+    hills: "rgba(30,36,20,0.55)",
+    waves: "rgba(170,215,235,0.32)",
+    fog_glyphs: 0.4,
+    banner_shadow: "rgba(0,0,0,0.4)",
+    banner_bg: "rgba(13,19,28,0.92)",
+    banner_ink: "#f4ead0",
+    flag_ring: "rgba(244,234,208,0.7)",
+    cap_text: ("#14161a", "#fbf6ea"),
+    number_text: ("rgba(20,22,26,0.85)", "rgba(251,246,234,0.92)"),
+    place_halo: "rgba(6,9,14,0.85)",
+    place_ink: ("#fff4d6", "#e6e0cf"),
+    hover: "rgba(255,255,255,0.9)",
+    select: ("#ffe68a", "rgba(255,220,120,1)", "rgba(255,240,190,0.25)"),
+    crosshair: [("rgba(5,8,12,0.8)", 4.0), ("#ffd35c", 2.0)],
+    wash: None,
+};
+
+/// Pergamena, inchiostro seppia e rosso, lettere onciali e corsivo da libro.
+pub const ANTICA: MapStyle = MapStyle {
+    chrome: "#e6d5ad",
+    name_font: "400 12px 'Uncial Antiqua', Georgia, serif",
+    value_font: "700 12px 'EB Garamond', Georgia, serif",
+    place_font: "italic 500 13.5px 'EB Garamond', Georgia, serif",
+    number_family: "'EB Garamond', Georgia, serif",
+    outline: [(5.0, "rgba(120,86,44,0.10)"), (2.6, "rgba(90,62,30,0.18)"), (1.0, "rgba(58,38,20,0.8)")],
+    grid: ("rgba(92,64,34,0.22)", "rgba(92,64,34,0.14)"),
+    bevel: None,
+    zone_edge: "rgba(58,38,20,0.55)",
+    border_shadow: "rgba(58,38,20,0.55)",
+    mount: ("#f1e6c8", "#a1825a", Some("#3d2b1a"), "#fbf6e8"),
+    hills: "rgba(70,48,24,0.7)",
+    waves: "rgba(46,84,96,0.55)",
+    fog_glyphs: 0.5,
+    banner_shadow: "rgba(58,38,20,0.35)",
+    banner_bg: "rgba(246,237,212,0.95)",
+    banner_ink: "#3a2716",
+    flag_ring: "rgba(58,38,20,0.7)",
+    cap_text: ("#2a1c0f", "#fbf4e2"),
+    number_text: ("rgba(42,28,15,0.9)", "rgba(251,244,226,0.95)"),
+    place_halo: "rgba(244,234,208,0.85)",
+    place_ink: ("#2f1f10", "#5a4630"),
+    hover: "rgba(40,26,12,0.85)",
+    select: ("#8c1c13", "rgba(140,28,19,0.55)", "rgba(255,248,225,0.3)"),
+    crosshair: [("rgba(250,242,220,0.9)", 4.0), ("#8c1c13", 2.0)],
+    wash: Some(0.8),
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_round_trip() {
+        for t in Theme::ALL {
+            assert_eq!(Theme::from_code(t.code()), Some(t));
+        }
+        assert_eq!(Theme::from_code("tolkien"), None);
+        assert!(Theme::Civ.style().wash.is_none() && Theme::Antica.style().wash.is_some());
+    }
+}

@@ -95,6 +95,8 @@ pub struct T {
     pub info: &'static str,
     pub keys: &'static str,
     pub cvd: &'static str,
+    /// Pulsante dello stile "mappa antica".
+    pub theme: &'static str,
     pub lang: &'static str,
     pub search_ph: &'static str,
     pub search: &'static str,
@@ -175,7 +177,7 @@ pub struct T {
     pub s_zone: &'static str,
 
     /// Scorciatoie da tastiera: (tasti, azione).
-    pub key_list: [(&'static str, &'static str); 16],
+    pub key_list: [(&'static str, &'static str); 17],
 }
 
 impl T {
@@ -219,6 +221,7 @@ pub static IT: T = T {
     info: "Fonti",
     keys: "Scorciatoie da tastiera",
     cvd: "Colori per daltonici",
+    theme: "Mappa antica",
     lang: "Lingua",
     search_ph: "Cerca comune, frazione o zona OMI…  ( / )",
     search: "Cerca",
@@ -314,6 +317,7 @@ pub static IT: T = T {
         ("M", "compra · affitta"),
         ("/", "cerca"),
         ("C", "colori per daltonici"),
+        ("P", "stile: mappa antica o scuro"),
         ("L", "lingua: italiano, furlan, English"),
         ("I", "fonti"),
         ("?", "questo elenco"),
@@ -345,6 +349,7 @@ pub static FUR: T = T {
     info: "Fonts",
     keys: "Scurtis di tastiere",
     cvd: "Colôrs pai daltonics",
+    theme: "Mape antighe",
     lang: "Lenghe",
     search_ph: "Cîr comun, frazion o zone OMI…  ( / )",
     search: "Cîr",
@@ -440,6 +445,7 @@ pub static FUR: T = T {
         ("M", "comprâ · fitâ"),
         ("/", "cîr"),
         ("C", "colôrs pai daltonics"),
+        ("P", "stîl: mape antighe o scûr"),
         ("L", "lenghe: italiano, furlan, English"),
         ("I", "fonts"),
         ("?", "cheste liste"),
@@ -471,6 +477,7 @@ pub static EN: T = T {
     info: "Sources",
     keys: "Keyboard shortcuts",
     cvd: "Colour-blind palette",
+    theme: "Old map",
     lang: "Language",
     search_ph: "Search municipality, village or OMI zone…  ( / )",
     search: "Search",
@@ -566,6 +573,7 @@ pub static EN: T = T {
         ("M", "buy · rent"),
         ("/", "search"),
         ("C", "colour-blind palette"),
+        ("P", "style: old map or dark"),
         ("L", "language: italiano, furlan, English"),
         ("I", "sources"),
         ("?", "this list"),

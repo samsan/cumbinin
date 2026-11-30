@@ -6,6 +6,7 @@
 pub mod fmt;
 pub mod i18n;
 pub mod state;
+pub mod theme;
 pub mod ui;
 
 #[cfg(target_arch = "wasm32")]

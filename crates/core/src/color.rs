@@ -1,4 +1,4 @@
-//! Scale colore delle lenti, pensate per lo sfondo scuro "stile Civ".
+//! Scale colore delle lenti: per lo stile scuro "Civ" e per lo stile "mappa antica" su pergamena.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -26,8 +26,10 @@ impl Rgb {
         self.mix(Rgb(255, 255, 255), t)
     }
 
-    pub fn darken(self, t: f32) -> Rgb {
-        self.mix(Rgb(0, 0, 0), t)
+    /// Colore steso sopra `self` in "moltiplica", come un acquerello sulla carta.
+    pub fn multiply(self, o: Rgb) -> Rgb {
+        let m = |a: u8, b: u8| ((a as u32 * b as u32 + 127) / 255) as u8;
+        Rgb(m(self.0, o.0), m(self.1, o.1), m(self.2, o.2))
     }
 }
 
@@ -43,6 +45,14 @@ pub struct Palette {
     /// montagna, alta montagna, acqua. Grigi (l'acqua grigio ardesia): sulla mappa il colore
     /// è riservato ai dati, il terreno si riconosce dall'ombreggiatura e dai simboli.
     pub terrain: [Rgb; 5],
+    /// Celle abitate senza dato per la lente.
+    pub nodata: Rgb,
+    /// Fondo dietro la mappa: la nebbia attorno all'area sfuma verso questo colore.
+    pub backdrop: Rgb,
+    /// Verso cui scuriscono i versanti in ombra: nero sullo scuro, seppia sulla carta.
+    pub shadow: Rgb,
+    /// Colori dei confini comunali.
+    pub civ: &'static [Rgb; 12],
 }
 
 const TERRAIN: [Rgb; 5] = [Rgb::hex(0x5d5e5a), Rgb::hex(0x565752), Rgb::hex(0x5d5955), Rgb::hex(0x6c6a67), Rgb::hex(0x2b3a47)];
@@ -73,6 +83,10 @@ pub const STANDARD: Palette = Palette {
     // Dall'indaco (nulla) al giallo-lime (molto recente).
     recent: &[Rgb::hex(0x3b4d7a), Rgb::hex(0x3f7f8f), Rgb::hex(0x5fae6e), Rgb::hex(0xa8d65a), Rgb::hex(0xf2f07a)],
     terrain: TERRAIN,
+    nodata: NODATA,
+    backdrop: OCEAN,
+    shadow: Rgb(0, 0, 0),
+    civ: &CIV_COLORS,
 };
 
 const VIRIDIS: [Rgb; 5] = [Rgb::hex(0x414487), Rgb::hex(0x2a788e), Rgb::hex(0x22a884), Rgb::hex(0x7ad151), Rgb::hex(0xfde725)];
@@ -95,6 +109,10 @@ pub const COLORBLIND: Palette = Palette {
     ],
     recent: &VIRIDIS,
     terrain: [TERRAIN[0], TERRAIN[1], TERRAIN[2], TERRAIN[3], Rgb::hex(0x1c2630)],
+    nodata: NODATA,
+    backdrop: OCEAN,
+    shadow: Rgb(0, 0, 0),
+    civ: &CIV_COLORS,
 };
 
 /// Celle abitate senza dato per la lente: grigio più chiaro del terreno, per distinguerle.
@@ -119,6 +137,85 @@ pub const CIV_COLORS: [Rgb; 12] = [
     Rgb::hex(0xff9f9f),
 ];
 
+/// "Mappa antica": terreno color pergamena, con l'ombreggiatura del rilievo che resta visibile
+/// sotto i dati, stesi sopra come acquerelli (vedi `MapStyle::wash` nell'app).
+const ANTICA_TERRAIN: [Rgb; 5] = [Rgb::hex(0xeadcb6), Rgb::hex(0xe1cf9f), Rgb::hex(0xd6c49b), Rgb::hex(0xe8e1cc), Rgb::hex(0xb3c4bd)];
+
+/// Confini comunali in tinte da mappa colorata a mano.
+const ANTICA_CIV: [Rgb; 12] = [
+    Rgb::hex(0xa8452f),
+    Rgb::hex(0x3f6a8a),
+    Rgb::hex(0x5f8a3a),
+    Rgb::hex(0xb5832a),
+    Rgb::hex(0x7a4a86),
+    Rgb::hex(0x2f7a6e),
+    Rgb::hex(0x9a5a32),
+    Rgb::hex(0x8a3654),
+    Rgb::hex(0x4a5a94),
+    Rgb::hex(0x8a7c26),
+    Rgb::hex(0x4f8064),
+    Rgb::hex(0xa85a64),
+];
+
+/// Sulla carta più inchiostro vuol dire di più: le rampe vanno dal chiaro allo scuro.
+pub const ANTICA: Palette = Palette {
+    // Dal verderame (economico) al sangue di bue (caro), con le tappe dello stile scuro.
+    price: &[
+        Rgb::hex(0x4e8a86),
+        Rgb::hex(0x6f9a55),
+        Rgb::hex(0xb0a440),
+        Rgb::hex(0xd49a3c),
+        Rgb::hex(0xc8692f),
+        Rgb::hex(0xa33a2d),
+        Rgb::hex(0x6b2343),
+    ],
+    // Dalla seppia (antico) al blu ardesia (recente).
+    age: [
+        Rgb::hex(0x6b4426),
+        Rgb::hex(0x87582f),
+        Rgb::hex(0xa3733c),
+        Rgb::hex(0xbb924f),
+        Rgb::hex(0xa7a062),
+        Rgb::hex(0x7f9a70),
+        Rgb::hex(0x5e8f80),
+        Rgb::hex(0x4b7f8f),
+        Rgb::hex(0x3d6b9a),
+    ],
+    // Dal verde pallido (nulla) al verde bosco (molto recente).
+    recent: &[Rgb::hex(0xc4b987), Rgb::hex(0x9daa64), Rgb::hex(0x6c9450), Rgb::hex(0x3f7748), Rgb::hex(0x1f5640)],
+    terrain: ANTICA_TERRAIN,
+    nodata: Rgb::hex(0x8f949c),
+    backdrop: Rgb::hex(0xcdb78a),
+    shadow: Rgb::hex(0x6b4a2a),
+    civ: &ANTICA_CIV,
+};
+
+/// Rampa "cividis" (blu ardesia → paglia) attenuata: luminosità monotona, leggibile con ogni
+/// discromatopsia e in tono con la pergamena.
+const CIVIDIS: [Rgb; 9] = [
+    Rgb::hex(0x2b3f6b),
+    Rgb::hex(0x3c4a6d),
+    Rgb::hex(0x4f586e),
+    Rgb::hex(0x62666f),
+    Rgb::hex(0x767570),
+    Rgb::hex(0x8b8670),
+    Rgb::hex(0xa1976b),
+    Rgb::hex(0xbaab60),
+    Rgb::hex(0xd6c24f),
+];
+
+/// Per daltonici sulla pergamena: prezzo e quota recente dalla paglia (poco) all'ardesia (molto).
+pub const ANTICA_CB: Palette = Palette {
+    price: &[CIVIDIS[8], CIVIDIS[7], CIVIDIS[5], CIVIDIS[4], CIVIDIS[3], CIVIDIS[1], CIVIDIS[0]],
+    age: CIVIDIS,
+    recent: &[CIVIDIS[8], CIVIDIS[6], CIVIDIS[4], CIVIDIS[2], CIVIDIS[0]],
+    terrain: ANTICA_TERRAIN,
+    nodata: Rgb::hex(0x8f949c),
+    backdrop: Rgb::hex(0xcdb78a),
+    shadow: Rgb::hex(0x6b4a2a),
+    civ: &ANTICA_CIV,
+};
+
 /// Interpolazione lineare lungo una rampa (almeno due colori), `t` in 0..1.
 pub fn ramp(stops: &[Rgb], t: f32) -> Rgb {
     if !t.is_finite() {
@@ -140,6 +237,13 @@ mod tests {
         assert_eq!(ramp(p, 1.0), p[6]);
         assert_eq!(ramp(p, 2.0), p[6]);
         assert_eq!(ramp(p, f32::NAN), NODATA);
+    }
+
+    #[test]
+    fn multiply_keeps_white_and_black() {
+        let c = Rgb::hex(0x4e8a86);
+        assert_eq!(Rgb(255, 255, 255).multiply(c), c);
+        assert_eq!(Rgb(0, 0, 0).multiply(c), Rgb(0, 0, 0));
     }
 
     #[test]

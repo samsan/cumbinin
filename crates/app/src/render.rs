@@ -5,6 +5,8 @@
 //! - `fx`: contorni di passaggio del mouse e di selezione e mirino da tastiera, ridisegnati a ogni frame.
 //!
 //! Attorno all'area c'è la nebbia (terre vicine e mare): solo terreno, sfumato verso il mare.
+//! Font e colori vengono dallo stile del sito ([`crate::theme::MapStyle`]); con la mappa
+//! antica i dati si stendono in trasparenza sopra il terreno e i suoi simboli.
 //!
 //! Prestazioni del ridisegno: si visitano solo le righe di esagoni visibili, gli esagoni
 //! sono raggruppati per colore (un `fill()` per colore, ombreggiatura del rilievo già nel
@@ -19,10 +21,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement, HtmlImageElement};
 
 use crate::state::{Camera, Lens, State};
+use crate::theme::MapStyle;
 
-const NAME_FONT: &str = "600 11.5px Cinzel, Georgia, serif";
-const VALUE_FONT: &str = "700 11px system-ui, sans-serif";
-const PLACE_FONT: &str = "italic 500 12px Georgia, 'Times New Roman', serif";
 const BANNER_H: f64 = 20.0;
 /// Raggio a schermo (px) da cui, con la lente prezzo, ogni esagono abitato mostra il suo €/m².
 const CELL_VALUE_R: f64 = 22.0;
@@ -188,6 +188,7 @@ impl Renderer {
 
         let _ = fx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
         fx.clear_rect(0.0, 0.0, cam.w, cam.h);
+        let sty = st.style();
         let c = corners(st.ds.levels[level].size * cam.scale);
         // Contorno di una cella del livello corrente, con velo chiaro e alone facoltativi.
         let outline = |i: u32, color: &str, w: f64, glow: f64, fill: Option<&str>| {
@@ -202,7 +203,7 @@ impl Renderer {
                 fx.fill();
             }
             if glow > 0.0 {
-                fx.set_shadow_color("rgba(255,220,120,1)");
+                fx.set_shadow_color(sty.select.1);
                 fx.set_shadow_blur(glow);
             }
             fx.set_stroke_style_str(color);
@@ -211,11 +212,11 @@ impl Renderer {
             fx.restore();
         };
         if let Some((_, i)) = st.hover.filter(|h| h.0 == level) {
-            outline(i, "rgba(255,255,255,0.9)", 2.0, 0.0, None);
+            outline(i, sty.hover, 2.0, 0.0, None);
         }
         // Selezione: oro chiaro con alone e un velo che schiarisce la cella; resta anche a pannello chiuso.
         if let Some((_, i)) = st.selected_cell() {
-            outline(i, "#ffe68a", 3.5, 18.0, Some("rgba(255,240,190,0.25)"));
+            outline(i, sty.select.0, 3.5, 18.0, Some(sty.select.2));
         }
         if st.crosshair {
             let (cx, cy) = (cam.w / 2.0, cam.h / 2.0);
@@ -224,7 +225,7 @@ impl Renderer {
                 fx.move_to(cx + dx * 5.0, cy + dy * 5.0);
                 fx.line_to(cx + dx * 13.0, cy + dy * 13.0);
             }
-            for (style, w) in [("rgba(5,8,12,0.8)", 4.0), ("#ffd35c", 2.0)] {
+            for (style, w) in sty.crosshair {
                 fx.set_stroke_style_str(style);
                 fx.set_line_width(w);
                 fx.stroke();
@@ -250,7 +251,10 @@ impl Renderer {
             visible(x, y).then(|| cam.to_screen(x, y))
         };
 
+        let sty = st.style();
         let mut vis = Vec::new();
+        // Con l'acquerello: il terreno va in `vis`, il colore dei dati abitati qui, sopra.
+        let mut washes = Vec::new();
         let mut glyphs = Vec::new();
         let mut fog_glyphs = Vec::new();
         // Simbolo del terreno; con esagoni piccoli uno ogni due celle circa: niente effetto "seghettato".
@@ -263,9 +267,18 @@ impl Renderer {
             let Some((sx, sy)) = screen(i) else { continue };
             let c = &level.cells[i];
             // Celle quasi tutte d'acqua velate, ma solo se sono terreno: un dato ha sempre il suo colore pieno.
-            vis.push(Vis { code: st.cell_color[l][i], dim: c.land < 0.35 && !c.inhabited(), sx, sy });
-            if !c.inhabited() {
+            let dim = c.land < 0.35 && !c.inhabited();
+            if sty.wash.is_some() {
+                vis.push(Vis { code: st.ground_color[l][i], dim, sx, sy });
+                if c.inhabited() {
+                    washes.push(Vis { code: st.cell_color[l][i], dim: false, sx, sy });
+                }
                 glyphs.extend(glyph(c.ground.relief(), c.q, c.r, sx, sy));
+            } else {
+                vis.push(Vis { code: st.cell_color[l][i], dim, sx, sy });
+                if !c.inhabited() {
+                    glyphs.extend(glyph(c.ground.relief(), c.q, c.r, sx, sy));
+                }
             }
         }
         for i in fog_range {
@@ -300,24 +313,13 @@ impl Renderer {
         ctx.begin_path();
         edges_path(outer, 0.0, 0.0);
         let w = (r * 0.12).clamp(1.5, 4.0);
-        for (k, a) in [(4.0, 0.08), (2.2, 0.16), (1.0, 0.45)] {
-            ctx.set_stroke_style_str(&format!("rgba(150,205,240,{a})"));
+        for (k, color) in sty.outline {
+            ctx.set_stroke_style_str(color);
             ctx.set_line_width(w * k);
             ctx.stroke();
         }
 
-        // Riempimento: un path per colore.
-        vis.sort_unstable_by_key(|v| (v.code, v.dim));
-        for group in vis.chunk_by(|a, b| (a.code, a.dim) == (b.code, b.dim)) {
-            ctx.set_fill_style_str(&st.palette[group[0].code as usize]);
-            ctx.set_global_alpha(if group[0].dim { 0.6 } else { 1.0 });
-            ctx.begin_path();
-            for v in group {
-                hex_path(ctx, v.sx, v.sy, &fill_c);
-            }
-            ctx.fill();
-        }
-        ctx.set_global_alpha(1.0);
+        fill_hexes(ctx, &st.palette, &mut vis, &fill_c, 1.0);
 
         // Reticolo (tre lati per cella: gli altri tre li disegna il vicino) e rilievo "a tessera".
         if r >= 5.0 {
@@ -328,11 +330,11 @@ impl Renderer {
                     ctx.line_to(v.sx + p.0, v.sy + p.1);
                 }
             }
-            ctx.set_stroke_style_str(if r > 14.0 { "rgba(10,14,20,0.42)" } else { "rgba(10,14,20,0.28)" });
+            ctx.set_stroke_style_str(if r > 14.0 { sty.grid.0 } else { sty.grid.1 });
             ctx.set_line_width(1.0);
             ctx.stroke();
         }
-        if r >= 10.0 {
+        if let Some(bevel) = sty.bevel.filter(|_| r >= 10.0) {
             // Lati superiori più chiari (vertici 1→2→3 in alto sullo schermo).
             ctx.begin_path();
             let k = 0.9;
@@ -341,22 +343,30 @@ impl Renderer {
                 ctx.line_to(v.sx + line_c[2].0 * k, v.sy + line_c[2].1 * k);
                 ctx.line_to(v.sx + line_c[3].0 * k, v.sy + line_c[3].1 * k);
             }
-            ctx.set_stroke_style_str("rgba(255,250,235,0.10)");
+            ctx.set_stroke_style_str(bevel);
             ctx.set_line_width((r * 0.05).clamp(1.0, 2.5));
             ctx.stroke();
         }
 
-        draw_glyphs(ctx, &glyphs, r);
-        ctx.set_global_alpha(0.4);
-        draw_glyphs(ctx, &fog_glyphs, r);
+        draw_glyphs(ctx, sty, &glyphs, r);
+        ctx.set_global_alpha(sty.fog_glyphs);
+        draw_glyphs(ctx, sty, &fog_glyphs, r);
         ctx.set_global_alpha(1.0);
+
+        // Acquerello: il dato si stende sul terreno, che resta visibile sotto. Esagoni esatti,
+        // senza la sovrapposizione del riempimento: in "moltiplica" farebbe righe scure tra i colori.
+        if let Some(a) = sty.wash {
+            let _ = ctx.set_global_composite_operation("multiply");
+            fill_hexes(ctx, &st.palette, &mut washes, &line_c, a);
+            let _ = ctx.set_global_composite_operation("source-over");
+        }
 
         // Confini tra zone OMI con la lente prezzo: un trattino al centro di ogni lato
         // (`setLineDash` costerebbe molto di più).
         if st.lens == Lens::Price && r >= 9.0 {
             ctx.begin_path();
             edges_path(zone_edges, 0.0, 0.22);
-            ctx.set_stroke_style_str("rgba(255,248,225,0.55)");
+            ctx.set_stroke_style_str(sty.zone_edge);
             ctx.set_line_width(1.2);
             ctx.stroke();
         }
@@ -369,7 +379,7 @@ impl Renderer {
         ctx.set_line_cap("square");
         ctx.begin_path();
         edges_path(borders, 0.0, 0.0);
-        ctx.set_stroke_style_str("rgba(5,8,12,0.65)");
+        ctx.set_stroke_style_str(sty.border_shadow);
         ctx.set_line_width(lw * 1.9);
         ctx.stroke();
         let inset = if r > 0.0 { (lw * 1.1).min(r * 0.2) / r } else { 0.0 };
@@ -387,7 +397,7 @@ impl Renderer {
         // chiari e chiaro su quelli scuri; salta gli esagoni dove coprirebbe banner e nomi.
         if st.lens == Lens::Price && r >= CELL_VALUE_R {
             let fs = (r * 0.4).clamp(10.0, 16.0);
-            ctx.set_font(&format!("700 {fs:.0}px system-ui, sans-serif"));
+            ctx.set_font(&format!("700 {fs:.0}px {}", sty.number_family));
             ctx.set_text_align("center");
             ctx.set_text_baseline("middle");
             for i in range.clone() {
@@ -400,8 +410,8 @@ impl Renderer {
                 if placed.iter().any(|q| q.hits(&rect, 2.0)) {
                     continue;
                 }
-                let dark = luminance(st.price_color(p.mid)) > 150.0;
-                ctx.set_fill_style_str(if dark { "rgba(20,22,26,0.85)" } else { "rgba(251,246,234,0.92)" });
+                let dark = luminance(st.shown(st.price_color(p.mid))) > 150.0;
+                ctx.set_fill_style_str(if dark { sty.number_text.0 } else { sty.number_text.1 });
                 let _ = ctx.fill_text(&text, sx, sy);
             }
         }
@@ -409,15 +419,16 @@ impl Renderer {
 
     /// Banner dei comuni e nomi delle località; restituisce i riquadri occupati.
     fn labels(&mut self, ctx: &Ctx, st: &State, cam: &Camera, l: usize, r: f64) -> Vec<Rect> {
+        let sty = st.style();
         let mut placed: Vec<Rect> = Vec::new();
         let inside = |x: f64, y: f64| x > -80.0 && x < cam.w + 80.0 && y > -40.0 && y < cam.h + 40.0;
 
         // Banner dei comuni ("città"): prima la disposizione, poi il disegno raggruppato per stile.
         if self.name_w.len() != st.comune_upper.len() {
-            ctx.set_font(NAME_FONT);
+            ctx.set_font(sty.name_font);
             self.name_w = st.comune_upper.iter().map(|n| text_w(ctx, n)).collect();
         }
-        ctx.set_font(VALUE_FONT);
+        ctx.set_font(sty.value_font);
         let h = BANNER_H;
         let mut banners: Vec<Banner> = Vec::new();
         for &ci in &st.comune_order {
@@ -442,7 +453,7 @@ impl Renderer {
         }
 
         // Ombra senza sfocatura, poi il fondo.
-        for (dy, fill) in [(2.0, "rgba(0,0,0,0.4)"), (0.0, "rgba(13,19,28,0.92)")] {
+        for (dy, fill) in [(2.0, sty.banner_shadow), (0.0, sty.banner_bg)] {
             ctx.begin_path();
             for b in &banners {
                 round_rect(ctx, b.x0, b.y0 + dy, b.w, h, h / 2.0);
@@ -474,17 +485,17 @@ impl Renderer {
         ctx.set_text_baseline("middle");
         ctx.set_text_align("center");
         for b in &banners {
-            let vc = st.comune_value_color(b.ci);
+            let vc = st.shown(st.comune_value_color(b.ci));
             ctx.begin_path();
             round_rect(ctx, b.x0 + 2.0, b.y0 + 2.0, b.cap_w, h - 4.0, (h - 4.0) / 2.0);
             ctx.set_fill_style_str(&vc.css());
             ctx.fill();
-            ctx.set_fill_style_str(if luminance(vc) > 150.0 { "#14161a" } else { "#fbf6ea" });
+            ctx.set_fill_style_str(if luminance(vc) > 150.0 { sty.cap_text.0 } else { sty.cap_text.1 });
             let _ = ctx.fill_text(&b.val, b.x0 + 2.0 + b.cap_w / 2.0, b.y0 + h / 2.0 + 0.5);
         }
-        ctx.set_font(NAME_FONT);
+        ctx.set_font(sty.name_font);
         ctx.set_text_align("left");
-        ctx.set_fill_style_str("#f4ead0");
+        ctx.set_fill_style_str(sty.banner_ink);
         for b in &banners {
             let _ = ctx.fill_text(&st.comune_upper[b.ci], b.x0 + b.cap_w + 8.0, b.y0 + h / 2.0 + 1.0);
         }
@@ -501,11 +512,12 @@ impl Renderer {
             let _ = js_sys::Reflect::set(ctx, &"imageSmoothingQuality".into(), &"high".into());
             let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(img, cx - fr, cy - fr, 2.0 * fr, 2.0 * fr);
             ctx.restore();
-            // Filo chiaro: il nero di Udine resta leggibile sul fondo scuro del banner.
+            // Filo in contrasto col fondo: il nero di Udine resta leggibile sul banner scuro, il
+            // bianco su quello chiaro.
             ctx.begin_path();
             let _ = ctx.arc(cx, cy, fr, 0.0, std::f64::consts::TAU);
             ctx.set_line_width(1.0);
-            ctx.set_stroke_style_str("rgba(244,234,208,0.7)");
+            ctx.set_stroke_style_str(sty.flag_ring);
             ctx.stroke();
         }
 
@@ -517,10 +529,10 @@ impl Renderer {
         if self.place_w.len() != st.ds.places.len() {
             self.place_w = vec![f64::NAN; st.ds.places.len()];
         }
-        ctx.set_font(PLACE_FONT);
+        ctx.set_font(sty.place_font);
         ctx.set_text_align("center");
         ctx.set_line_join("round");
-        ctx.set_stroke_style_str("rgba(6,9,14,0.85)");
+        ctx.set_stroke_style_str(sty.place_halo);
         ctx.set_line_width(3.2);
         let mut last_major = None;
         for &pi in &st.place_order {
@@ -546,7 +558,7 @@ impl Renderer {
             let _ = ctx.stroke_text(name, sx, sy);
             let major = p.kind <= 1;
             if last_major != Some(major) {
-                ctx.set_fill_style_str(if major { "#fff4d6" } else { "#e6e0cf" });
+                ctx.set_fill_style_str(if major { sty.place_ink.0 } else { sty.place_ink.1 });
                 last_major = Some(major);
             }
             let _ = ctx.fill_text(name, sx, sy);
@@ -603,6 +615,21 @@ fn text_w(ctx: &Ctx, s: &str) -> f64 {
     ctx.measure_text(s).map(|m| m.width()).unwrap_or(8.0 * s.len() as f64)
 }
 
+/// Riempimento: un path per colore, con opacità `alpha` (le celle velate a 0,6 di quella).
+fn fill_hexes(ctx: &Ctx, palette: &[String], vis: &mut [Vis], c: &[(f64, f64); 6], alpha: f64) {
+    vis.sort_unstable_by_key(|v| (v.code, v.dim));
+    for group in vis.chunk_by(|a, b| (a.code, a.dim) == (b.code, b.dim)) {
+        ctx.set_fill_style_str(&palette[group[0].code as usize]);
+        ctx.set_global_alpha((if group[0].dim { 0.6 } else { 1.0 }) * alpha);
+        ctx.begin_path();
+        for v in group {
+            hex_path(ctx, v.sx, v.sy, c);
+        }
+        ctx.fill();
+    }
+    ctx.set_global_alpha(1.0);
+}
+
 /// Sotto-percorso esagonale (il `fill()` chiude da sé i sotto-percorsi).
 fn hex_path(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6]) {
     ctx.move_to(sx + c[0].0, sy + c[0].1);
@@ -612,7 +639,7 @@ fn hex_path(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6]) {
 }
 
 /// Simboli del terreno sotto la nebbia: monti (con neve sulle cime), colline, onde.
-fn draw_glyphs(ctx: &Ctx, glyphs: &[Glyph], r: f64) {
+fn draw_glyphs(ctx: &Ctx, sty: &MapStyle, glyphs: &[Glyph], r: f64) {
     if glyphs.is_empty() {
         return;
     }
@@ -625,7 +652,8 @@ fn draw_glyphs(ctx: &Ctx, glyphs: &[Glyph], r: f64) {
         ((cx, m.sy - 0.52 * g * s), (cx - 0.6 * g * s, by), (cx + 0.08 * g * s, by), (cx + 0.6 * g * s, by))
     };
     let is_mount = |m: &&Glyph| matches!(m.relief, Relief::Mountains | Relief::Peaks);
-    for (lit, fill) in [(true, "#857b6c"), (false, "#4b443a")] {
+    let (lit_fill, dark_fill, ink, snow) = sty.mount;
+    for (lit, fill) in [(true, lit_fill), (false, dark_fill)] {
         ctx.begin_path();
         for m in glyphs.iter().filter(is_mount) {
             let (top, left, foot, right) = mount(m);
@@ -648,8 +676,26 @@ fn draw_glyphs(ctx: &Ctx, glyphs: &[Glyph], r: f64) {
         ctx.line_to(top.0 + 0.04 * g, top.1 + (a.1 - top.1) * 0.7);
         ctx.line_to(b.0, b.1);
     }
-    ctx.set_fill_style_str("#dfe4e8");
+    ctx.set_fill_style_str(snow);
     ctx.fill();
+    // Sulla carta: profilo e cresta a inchiostro, come nei monti disegnati a mano.
+    if let Some(ink) = ink {
+        ctx.begin_path();
+        for m in glyphs.iter().filter(is_mount) {
+            let (top, left, foot, right) = mount(m);
+            ctx.move_to(left.0, left.1);
+            ctx.line_to(top.0, top.1);
+            ctx.line_to(right.0, right.1);
+            // Cresta: dalla vetta verso il piede, senza arrivarci.
+            ctx.move_to(top.0, top.1);
+            ctx.line_to(top.0 + (foot.0 - top.0) * 0.7, top.1 + (foot.1 - top.1) * 0.7);
+        }
+        ctx.set_line_join("round");
+        ctx.set_line_cap("round");
+        ctx.set_stroke_style_str(ink);
+        ctx.set_line_width((0.06 * g).max(1.0));
+        ctx.stroke();
+    }
 
     ctx.set_line_cap("round");
     if r >= 9.0 {
@@ -661,7 +707,7 @@ fn draw_glyphs(ctx: &Ctx, glyphs: &[Glyph], r: f64) {
                 let _ = ctx.arc(cx, cy, rad, std::f64::consts::PI, std::f64::consts::TAU);
             }
         }
-        ctx.set_stroke_style_str("rgba(30,36,20,0.55)");
+        ctx.set_stroke_style_str(sty.hills);
         ctx.set_line_width((0.06 * g).max(1.0));
         ctx.stroke();
     }
@@ -676,7 +722,7 @@ fn draw_glyphs(ctx: &Ctx, glyphs: &[Glyph], r: f64) {
                 ctx.quadratic_curve_to(x0 + step * 1.5, y + 0.12 * g, x0 + 2.0 * step, y);
             }
         }
-        ctx.set_stroke_style_str("rgba(170,215,235,0.32)");
+        ctx.set_stroke_style_str(sty.waves);
         ctx.set_line_width((0.05 * g).max(1.0));
         ctx.stroke();
     }

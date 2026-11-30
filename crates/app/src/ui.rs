@@ -1,7 +1,6 @@
 //! HTML dei pannelli (esagono, legenda, fonti, tipologie, scorciatoie). Solo stringhe:
 //! il collegamento al DOM è in `web.rs`.
 
-use cumbinin_core::color::*;
 use cumbinin_core::hex::hex_area;
 use cumbinin_core::model::*;
 
@@ -61,7 +60,7 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
         Some(pv) => {
             h.push_str(&format!(
                 "<div class=\"big\" style=\"--v:{}\"><span class=\"gem\"></span>{}<small> {unit}</small></div><div class=\"range\">{} · {} · {} · {}</div>",
-                st.price_color(pv.mid).css(),
+                st.shown(st.price_color(pv.mid)).css(),
                 st.fmt_value(pv.mid),
                 fill(range, &[&st.fmt_value(pv.min), &st.fmt_value(pv.max)]),
                 esc(tip_name),
@@ -127,7 +126,7 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
     // ---- edifici
     match &c.stats {
         Some(s) if s.age_total() >= INHABITED_MIN_BUILDINGS || s.edi21 >= INHABITED_MIN_BUILDINGS => {
-            let colors: [String; 9] = st.pal().age.map(|c| c.css());
+            let colors: [String; 9] = st.pal().age.map(|c| st.shown(c).css());
             let med = s.median_age_class();
             h.push_str(&format!(
                 "<section><h3>{} <span class=\"muted\">{}</span></h3>{}{}</section>",
@@ -171,7 +170,7 @@ pub fn legend_html(st: &State) -> String {
         Lens::Price => {
             let (lo, hi) = st.price_scale();
             let (_, name, help) = tip_texts(st, st.tip);
-            let stops: Vec<String> = pal.price.iter().map(|c| c.css()).collect();
+            let stops: Vec<String> = pal.price.iter().map(|&c| st.shown(c).css()).collect();
             h.push_str(&format!(
                 "<div class=\"lt\">{}</div><div class=\"ls\">{} · {}<br><span class=\"help\">{}</span></div><div class=\"grad\" style=\"background:linear-gradient(90deg,{})\"></div><div class=\"ticks\">",
                 if st.market == Market::Rent { t.leg_rent } else { t.leg_price },
@@ -190,12 +189,12 @@ pub fn legend_html(st: &State) -> String {
         Lens::Age => {
             h.push_str(&format!("<div class=\"lt\">{}</div><div class=\"ls\">{}</div><div class=\"cats\">", t.leg_age, t.leg_age_sub));
             for (i, c) in pal.age.iter().enumerate() {
-                h.push_str(&format!("<span><i style=\"background:{}\"></i>{}</span>", c.css(), AGE_SHORT[i]));
+                h.push_str(&format!("<span><i style=\"background:{}\"></i>{}</span>", st.shown(*c).css(), AGE_SHORT[i]));
             }
             h.push_str("</div>");
         }
         Lens::Recent => {
-            let stops: Vec<String> = pal.recent.iter().map(|c| c.css()).collect();
+            let stops: Vec<String> = pal.recent.iter().map(|&c| st.shown(c).css()).collect();
             h.push_str(&format!(
                 "<div class=\"lt\">{}</div><div class=\"ls\">{}</div><div class=\"grad\" style=\"background:linear-gradient(90deg,{})\"></div><div class=\"ticks\"><span>0%</span><span>{}</span><span>{}+</span></div>",
                 t.leg_recent,
@@ -213,7 +212,7 @@ pub fn legend_html(st: &State) -> String {
     }
     h.push_str(&format!(
         "<span><i style=\"background:{}\"></i>{}</span><span class=\"note\">{}</span></div>",
-        NODATA.css(),
+        st.shown(pal.nodata).css(),
         t.leg_nodata,
         t.leg_note
     ));

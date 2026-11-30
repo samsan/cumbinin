@@ -15,6 +15,7 @@ use crate::fmt::{self, esc};
 use crate::i18n::{fill, Lang};
 use crate::render;
 use crate::state::{Lens, SearchHit, State};
+use crate::theme::Theme;
 use crate::ui;
 
 struct App {
@@ -30,7 +31,9 @@ struct App {
     drag: Option<Drag>,
     pinch: Option<f64>,
     hits: Vec<SearchHit>,
-    panel_key: Option<(usize, u32, Lens, usize, usize, Lang, bool)>,
+    /// Cella, generazione dei colori (cambia con lente, sezione, tipologia, semestre, tavolozza
+    /// e stile) e lingua del pannello mostrato.
+    panel_key: Option<(usize, u32, u32, Lang)>,
 }
 
 struct Drag {
@@ -49,6 +52,7 @@ thread_local! {
 
 const LANG_KEY: &str = "cumbinin.lang";
 const CVD_KEY: &str = "cumbinin.cvd";
+const THEME_KEY: &str = "cumbinin.theme";
 const LEGEND_KEY: &str = "cumbinin.legend";
 
 /// Bandiere sui banner, per codice ISTAT del comune: solo i capoluoghi delle ex province e solo
@@ -231,6 +235,8 @@ async fn boot() -> Result<(), JsValue> {
     let mut st = State::new(ds, w, h);
     st.set_lang(initial_lang());
     st.set_cvd(storage_get(CVD_KEY).as_deref() == Some("1"));
+    st.set_theme(storage_get(THEME_KEY).and_then(|s| Theme::from_code(&s)).unwrap_or_default());
+    theme_page(st.theme);
 
     let sem: HtmlInputElement = el("sem").dyn_into()?;
     let n = st.ds.semesters.len();
@@ -269,7 +275,34 @@ async fn boot() -> Result<(), JsValue> {
         with_app(|a| a.renderer.invalidate());
         request_frame();
     }
+    map_fonts().await;
     Ok(())
+}
+
+/// Aspetta i font della mappa nello stile corrente (il canvas non li chiede da sé), poi
+/// ridisegna e rimisura i testi; anche le altezze di barra e piè di pagina cambiano col font.
+async fn map_fonts() {
+    let Some(sty) = with_app(|a| a.st.style()) else { return };
+    let fonts = doc().fonts();
+    for f in [sty.name_font, sty.value_font, sty.place_font] {
+        let _ = JsFuture::from(fonts.load(f)).await;
+    }
+    measure_chrome();
+    with_app(|a| a.renderer.invalidate());
+    request_frame();
+}
+
+/// Lo stile sulla pagina: `data-theme` per il CSS e il colore della barra del browser.
+fn theme_page(theme: Theme) {
+    if let Some(root) = doc().document_element() {
+        let _ = match theme {
+            Theme::Civ => root.remove_attribute("data-theme"),
+            Theme::Antica => root.set_attribute("data-theme", theme.code()),
+        };
+    }
+    if let Ok(Some(m)) = doc().query_selector("meta[name=theme-color]") {
+        let _ = m.set_attribute("content", theme.style().chrome);
+    }
 }
 
 /// Altezze reali di barra e piè di pagina (cambiano con la larghezza e la lingua),
@@ -312,7 +345,7 @@ fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
 /// Aggiorna il pannello dell'esagono selezionato quando cambia qualcosa di rilevante.
 fn sync_panel(a: &mut App) {
     let st = &a.st;
-    let key = st.selected_cell().filter(|_| st.panel).map(|(l, i)| (l, i, st.lens, st.tip, st.sem, st.lang, st.cvd));
+    let key = st.selected_cell().filter(|_| st.panel).map(|(l, i)| (l, i, st.color_gen, st.lang));
     if key == a.panel_key {
         return;
     }
@@ -365,6 +398,7 @@ fn apply_lang(a: &mut App) {
     set_label("semnext", &format!("{} (])", t.sem_next));
     let _ = el("langs").set_attribute("aria-label", t.lang);
     set_label("cvdbtn", &format!("{} (C)", t.cvd));
+    set_label("themebtn", &format!("{} (P)", t.theme));
     set_label("keysbtn", &format!("{} (?)", t.keys));
     set_label("infobtn", &format!("{} (I)", t.info));
     let search = el("search");
@@ -431,6 +465,7 @@ fn refresh_controls(a: &App) {
     pressed("[data-lens]", &|n| n.get_attribute("data-lens").and_then(|s| Lens::from_code(&s)) == Some(st.lens));
     pressed("[data-lang]", &|n| n.get_attribute("data-lang").and_then(|s| Lang::from_code(&s)) == Some(st.lang));
     pressed("#cvdbtn", &|_| st.cvd);
+    pressed("#themebtn", &|_| st.theme == Theme::Antica);
     let _ = el("timebox").class_list().toggle_with_force("dim", st.lens != Lens::Price);
 }
 
@@ -458,6 +493,21 @@ fn toggle_cvd() {
         st.set_cvd(!st.cvd);
         storage_set(CVD_KEY, if st.cvd { "1" } else { "0" });
     });
+}
+
+fn set_theme(theme: Theme) {
+    storage_set(THEME_KEY, theme.code());
+    theme_page(theme);
+    update(|st| st.set_theme(theme));
+    with_app(|a| a.renderer.invalidate()); // font diversi: larghezze dei nomi da rimisurare
+    measure_chrome();
+    wasm_bindgen_futures::spawn_local(map_fonts());
+}
+
+fn toggle_theme() {
+    if let Some(t) = with_app(|a| a.st.theme) {
+        set_theme(if t == Theme::Civ { Theme::Antica } else { Theme::Civ });
+    }
 }
 
 /// Sezione, semestre o tipologia valgono per la lente prezzo, che diventa attiva.
@@ -503,7 +553,8 @@ fn pick_result(i: usize) {
     }
 }
 
-/// Link diretti: `#q=Sacile&mercato=rent&lente=age&sem=0&tip=1&lang=fur&cb=1` (tutti facoltativi).
+/// Link diretti: `#q=Sacile&mercato=rent&lente=age&sem=0&tip=1&lang=fur&cb=1&stile=antica`
+/// (tutti facoltativi).
 fn apply_hash() {
     let hash = window().location().hash().unwrap_or_default();
     let hash = js_sys::decode_uri_component(hash.trim_start_matches('#'))
@@ -540,6 +591,11 @@ fn apply_hash() {
                 }
             }
             "cb" => update(|st| st.set_cvd(v == "1")),
+            "stile" => {
+                if let Some(t) = Theme::from_code(v) {
+                    set_theme(t);
+                }
+            }
             "q" if !v.is_empty() => query = Some(v),
             _ => {}
         }
@@ -700,6 +756,7 @@ fn on_key(e: KeyboardEvent) {
         "t" | "T" => price_update(|st| st.next_tip()),
         "m" | "M" => price_update(|st| st.set_market(if st.market == Market::Sale { Market::Rent } else { Market::Sale })),
         "c" | "C" => toggle_cvd(),
+        "p" | "P" => toggle_theme(),
         "l" | "L" => {
             if let Some(l) = with_app(|a| a.st.lang.next()) {
                 set_lang(l);
@@ -982,6 +1039,7 @@ fn attach_events() {
         request_frame();
     });
     on_click("cvdbtn", |_| toggle_cvd());
+    on_click("themebtn", |_| toggle_theme());
     on_click("infobtn", |_| toggle_dialog("info"));
     on_click("keysbtn", |_| toggle_dialog("keys"));
     on_click("info-close", |_| close_dialog("info"));

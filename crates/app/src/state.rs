@@ -11,6 +11,7 @@ use cumbinin_core::model::*;
 
 use crate::fmt;
 use crate::i18n::{fill, Lang, T};
+use crate::theme::{MapStyle, Theme};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lens {
@@ -107,6 +108,8 @@ pub struct State {
     pub lang: Lang,
     /// Tavolozza per daltonici.
     pub cvd: bool,
+    /// Stile del sito: scuro "Civ" o mappa antica.
+    pub theme: Theme,
     /// Navigazione da tastiera: mirino al centro, l'esagono sotto il mirino è evidenziato.
     pub crosshair: bool,
     pub hover: Option<(usize, u32)>,
@@ -116,12 +119,17 @@ pub struct State {
     /// Pannello dei dettagli della cella selezionata aperto.
     pub panel: bool,
     pub comune_color: Vec<Rgb>,
+    /// Colore di ogni comune come indice in `Palette::civ`: vicini con indici diversi.
+    civ_idx: Vec<u8>,
     /// Nomi dei comuni in maiuscolo, per i banner.
     pub comune_upper: Vec<String>,
     /// Indice colore per cella, per livello: `base * NSHADE + ombreggiatura` (vedi `palette`).
     pub cell_color: Vec<Vec<u16>>,
     /// Come `cell_color`, per le celle di nebbia attorno all'area.
     pub fog_color: Vec<Vec<u16>>,
+    /// Con lo stile ad acquerello (`MapStyle::wash`): il terreno di ogni cella, abitate comprese,
+    /// che sta sotto il colore del dato. Vuoto con lo stile a colore pieno.
+    pub ground_color: Vec<Vec<u16>>,
     pub palette: Vec<String>,
     /// Cresce a ogni `recolor`: invalida la mappa già disegnata.
     pub color_gen: u32,
@@ -154,9 +162,9 @@ fn shade_bucket(light: i8) -> usize {
     (light as i32 + 45).div_euclid(10).clamp(0, NSHADE as i32 - 1) as usize
 }
 
-fn shaded(c: Rgb, step: f32) -> Rgb {
+fn shaded(c: Rgb, step: f32, shadow: Rgb) -> Rgb {
     if step < 0.0 {
-        c.darken(-step)
+        c.mix(shadow, -step)
     } else {
         c.lighten(step * 0.7)
     }
@@ -177,14 +185,17 @@ impl State {
             sem: ds.semesters.len().saturating_sub(1),
             lang: Lang::It,
             cvd: false,
+            theme: Theme::Civ,
             crosshair: false,
             hover: None,
             selected: None,
             panel: false,
-            comune_color: color_comuni(&ds, idx.last()),
+            comune_color: Vec::new(),
+            civ_idx: color_comuni(&ds, idx.last()),
             comune_upper: Vec::new(),
             cell_color: Vec::new(),
             fog_color: Vec::new(),
+            ground_color: Vec::new(),
             palette: Vec::new(),
             color_gen: 0,
             comune_value: Vec::new(),
@@ -208,10 +219,27 @@ impl State {
     }
 
     pub fn pal(&self) -> &'static Palette {
-        if self.cvd {
-            &COLORBLIND
-        } else {
-            &STANDARD
+        match (self.theme, self.cvd) {
+            (Theme::Civ, false) => &STANDARD,
+            (Theme::Civ, true) => &COLORBLIND,
+            (Theme::Antica, false) => &ANTICA,
+            (Theme::Antica, true) => &ANTICA_CB,
+        }
+    }
+
+    pub fn style(&self) -> &'static MapStyle {
+        self.theme.style()
+    }
+
+    /// Un colore dei dati come appare sulla mappa: con l'acquerello, steso sulla pianura.
+    /// Legenda, banner e pannello lo usano per avere gli stessi colori della mappa.
+    pub fn shown(&self, c: Rgb) -> Rgb {
+        match self.style().wash {
+            None => c,
+            Some(a) => {
+                let paper = self.pal().terrain[Relief::Plain as usize];
+                paper.mix(paper.multiply(c), a as f32)
+            }
         }
     }
 
@@ -249,6 +277,13 @@ impl State {
     pub fn set_cvd(&mut self, on: bool) {
         if self.cvd != on {
             self.cvd = on;
+            self.recolor();
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        if self.theme != theme {
+            self.theme = theme;
             self.recolor();
         }
     }
@@ -489,14 +524,14 @@ impl State {
         // I dati sono piatti (un valore, un colore); il rilievo ombreggia solo il terreno, acqua esclusa.
         let water = Relief::Water as usize;
         let mut base: Vec<(Rgb, f32)> = stops.iter().map(|&c| (c, 0.0)).collect();
-        base.push((NODATA, 0.0));
+        base.push((pal.nodata, 0.0));
         base.extend(pal.terrain.iter().enumerate().map(|(i, &c)| (c, if i == water { 0.0 } else { 1.0 })));
         for mix in FOG_MIX {
-            base.extend(pal.terrain.iter().enumerate().map(|(i, &c)| (c.mix(OCEAN, mix), if i == water { 0.0 } else { 0.6 })));
+            base.extend(pal.terrain.iter().enumerate().map(|(i, &c)| (c.mix(pal.backdrop, mix), if i == water { 0.0 } else { 0.6 })));
         }
         self.palette = base
             .iter()
-            .flat_map(|&(c, k)| (0..NSHADE).map(move |b| shaded(c, (b as f32 - FLAT_SHADE as f32) * 0.1 * k).css()))
+            .flat_map(|&(c, k)| (0..NSHADE).map(move |b| shaded(c, (b as f32 - FLAT_SHADE as f32) * 0.1 * k, pal.shadow).css()))
             .collect();
 
         let code = |base: usize, shade: usize| (base * NSHADE + shade) as u16;
@@ -543,7 +578,25 @@ impl State {
                     .collect()
             })
             .collect();
+        self.ground_color = match self.style().wash {
+            None => Vec::new(),
+            Some(_) => self
+                .ds
+                .levels
+                .iter()
+                .map(|l| {
+                    l.cells
+                        .iter()
+                        .map(|c| {
+                            let (b, k) = terrain(&c.ground);
+                            code(b, k)
+                        })
+                        .collect()
+                })
+                .collect(),
+        };
         self.cell_color = cell_color;
+        self.comune_color = self.civ_idx.iter().map(|&k| pal.civ[k as usize]).collect();
         self.color_gen = self.color_gen.wrapping_add(1);
         self.comune_value = self.compute_comune_values();
     }
@@ -592,7 +645,7 @@ impl State {
 
     pub fn comune_value_color(&self, ci: usize) -> Rgb {
         match (self.lens, self.comune_value.get(ci).copied().flatten()) {
-            (_, None) => NODATA,
+            (_, None) => self.pal().nodata,
             (Lens::Price, Some(v)) => self.price_color(v),
             (Lens::Age, Some(v)) => self.pal().age[(v as usize).min(8)],
             (Lens::Recent, Some(v)) => ramp(self.pal().recent, v / RECENT_MAX),
@@ -788,7 +841,7 @@ fn price_domain(ds: &Dataset, market: Market, tip: usize) -> (f32, f32) {
 }
 
 /// Colorazione "greedy" dei comuni: vicini con colori diversi, uso bilanciato della palette.
-fn color_comuni(ds: &Dataset, idx: Option<&LevelIdx>) -> Vec<Rgb> {
+fn color_comuni(ds: &Dataset, idx: Option<&LevelIdx>) -> Vec<u8> {
     let n = ds.comuni.len();
     let mut adj = vec![BTreeSet::new(); n];
     if let (Some(level), Some(li)) = (ds.levels.last(), idx) {
@@ -814,7 +867,7 @@ fn color_comuni(ds: &Dataset, idx: Option<&LevelIdx>) -> Vec<Rgb> {
         assigned[i] = Some(k);
         used[k] += 1;
     }
-    assigned.into_iter().map(|k| CIV_COLORS[k.unwrap_or(0)]).collect()
+    assigned.into_iter().map(|k| k.unwrap_or(0) as u8).collect()
 }
 
 /// Minuscolo senza accenti, per la ricerca.
@@ -985,6 +1038,31 @@ mod tests {
         let gen = st.color_gen;
         st.set_cvd(true);
         assert!(st.color_gen != gen && st.pal().price[0] == COLORBLIND.price[0]);
+    }
+
+    #[test]
+    fn old_map_style_washes_data_over_terrain() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        let c = st.pal().price[3];
+        assert_eq!(st.shown(c), c, "stile scuro: colori pieni, nessun terreno sotto i dati");
+        assert!(st.ground_color.is_empty());
+        let (gen, civ) = (st.color_gen, st.comune_color.clone());
+        st.set_theme(Theme::Antica);
+        assert!(st.color_gen != gen && st.pal().price[0] == ANTICA.price[0]);
+        st.set_cvd(true);
+        assert_eq!(st.pal().age, ANTICA_CB.age);
+        assert!(st.comune_color != civ && st.comune_color[0] != st.comune_color[1], "confini nei toni della carta, vicini ancora diversi");
+        // Sotto la cella abitata c'è il suo terreno (pianura); quella disabitata è terreno comunque.
+        let n = st.palette.len() / NSHADE - 21;
+        assert_eq!(st.ground_color[0][0] as usize, (n + 1 + Relief::Plain as usize) * NSHADE + FLAT_SHADE);
+        assert_eq!(st.ground_color[0][1], st.cell_color[0][1]);
+        // Il colore mostrato sta tra la carta e il colore del dato steso su di essa.
+        let (paper, c) = (st.pal().terrain[0], st.pal().price[0]);
+        let s = st.shown(c);
+        assert!(s != c && s.0 < paper.0 && s.1 < paper.1 && s.2 < paper.2);
+        st.set_theme(Theme::Civ);
+        st.set_cvd(false);
+        assert!(st.comune_color == civ && st.ground_color.is_empty());
     }
 
     #[test]
