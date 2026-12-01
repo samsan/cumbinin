@@ -36,6 +36,7 @@ features = [
   "HtmlInputElement",
   "KeyboardEvent",
   "Location",
+  "MediaQueryList",
   "MouseEvent",
   "Navigator",
   "Node",

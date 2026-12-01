@@ -2,7 +2,8 @@
 //! - `map`: terreno, esagoni colorati dalla lente, confini "da civiltà", banner ed
 //!   etichette. Si disegna in un buffer fuori schermo più grande della vista: spostare la
 //!   mappa costa una copia; zoomando si scala la copia e si ridisegna nitido a fine gesto.
-//! - `fx`: contorni di passaggio del mouse e di selezione e mirino da tastiera, ridisegnati a ogni frame.
+//! - `fx`: contorni di passaggio del mouse e di selezione, impulso d'oro sulla cella
+//!   selezionata e mirino da tastiera, ridisegnati a ogni frame.
 //!
 //! Attorno all'area c'è la nebbia (terre vicine e mare): solo terreno, sfumato verso il mare,
 //! con i confini e i nomi degli Stati e delle regioni vicine e del mare.
@@ -38,6 +39,12 @@ const OVERSCAN: f64 = 0.25;
 const MAX_STRETCH: f64 = 1.25;
 /// Pausa dopo l'ultimo movimento oltre la quale una copia zoomata viene ridisegnata nitida.
 const SETTLE_MS: f64 = 150.0;
+
+/// Impulso della selezione (come in Civilization): durata di un ciclo (ms), raggio finale in
+/// raggi dell'esagono e raggio finale minimo a schermo (px), per gli esagoni piccoli.
+const PULSE_MS: f64 = 1600.0;
+const PULSE_R: f64 = 1.6;
+const PULSE_MIN_R: f64 = 22.0;
 
 /// Con che cosa è stato disegnato il buffer.
 #[derive(Clone, Copy, PartialEq)]
@@ -106,6 +113,10 @@ pub struct Renderer {
     place_w: Vec<f64>,
     /// Bandiere per indice del comune (solo quelle documentate, vedi `web.rs`).
     flags: Vec<Option<HtmlImageElement>>,
+    /// Cella dell'impulso e inizio del ciclo: cambiando selezione riparte dal centro.
+    pulse: Option<((usize, u32), f64)>,
+    /// Animazioni ammesse (no con `prefers-reduced-motion`).
+    motion: bool,
 }
 
 impl Renderer {
@@ -124,7 +135,14 @@ impl Renderer {
             name_w: Vec::new(),
             place_w: Vec::new(),
             flags: Vec::new(),
+            pulse: None,
+            motion: true,
         })
+    }
+
+    /// Senza movimento la selezione resta ferma, senza impulso.
+    pub fn set_motion(&mut self, on: bool) {
+        self.motion = on;
     }
 
     pub fn set_flag(&mut self, ci: usize, img: HtmlImageElement) {
@@ -142,8 +160,8 @@ impl Renderer {
         self.place_w.clear();
     }
 
-    /// Disegna il frame; `true` se la mappa mostrata è una copia zoomata da ridisegnare
-    /// nitida appena il gesto si ferma (serve un altro frame).
+    /// Disegna il frame; `true` se serve un altro frame: la mappa mostrata è una copia
+    /// zoomata da ridisegnare nitida appena il gesto si ferma, o la selezione pulsa.
     pub fn draw(&mut self, map: &Ctx, fx: &Ctx, st: &State, dpr: f64, now: f64) -> bool {
         let cam = st.cam;
         if self.last_cam != Some(cam) {
@@ -194,7 +212,8 @@ impl Renderer {
         let _ = fx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
         fx.clear_rect(0.0, 0.0, cam.w, cam.h);
         let sty = st.style();
-        let c = corners(st.ds.levels[level].size * cam.scale);
+        let r = st.ds.levels[level].size * cam.scale;
+        let c = corners(r);
         // Contorno di una cella del livello corrente, con velo chiaro e alone facoltativi.
         let outline = |i: u32, color: &str, w: f64, glow: f64, fill: Option<&str>| {
             let (x, y) = st.idx[level].layout.center(st.cell(level, i).hex());
@@ -219,8 +238,31 @@ impl Renderer {
         if let Some((_, i)) = st.hover.filter(|h| h.0 == level) {
             outline(i, sty.hover, 2.0, 0.0, None);
         }
+        // Impulso: un cerchio d'oro nasce piccolo al centro della cella selezionata, si allarga
+        // oltre i lati e svanisce, poi riparte. Sotto il contorno, che resta nitido.
+        let sel = st.selected_cell();
+        if self.pulse.map(|p| p.0) != sel {
+            self.pulse = sel.map(|cell| (cell, now));
+        }
+        let pulse = self.pulse.filter(|_| self.motion);
+        if let Some(((_, i), t0)) = pulse {
+            let p = (now - t0).max(0.0) % PULSE_MS / PULSE_MS;
+            let grow = 1.0 - (1.0 - p).powi(3);
+            let (x, y) = st.idx[level].layout.center(st.cell(level, i).hex());
+            let (sx, sy) = cam.to_screen(x, y);
+            fx.save();
+            fx.set_global_alpha((1.0 - p).powf(1.5));
+            fx.set_shadow_color(sty.pulse.1);
+            fx.set_shadow_blur(12.0);
+            fx.set_stroke_style_str(sty.pulse.0);
+            fx.set_line_width(4.0 - 3.0 * p);
+            fx.begin_path();
+            let _ = fx.arc(sx, sy, (r * PULSE_R).max(PULSE_MIN_R) * (0.08 + 0.92 * grow), 0.0, std::f64::consts::TAU);
+            fx.stroke();
+            fx.restore();
+        }
         // Selezione: oro chiaro con alone e un velo che schiarisce la cella; resta anche a pannello chiuso.
-        if let Some((_, i)) = st.selected_cell() {
+        if let Some((_, i)) = sel {
             outline(i, sty.select.0, 3.5, 18.0, Some(sty.select.2));
         }
         if st.crosshair {
@@ -236,7 +278,7 @@ impl Renderer {
                 fx.stroke();
             }
         }
-        key.cam.scale != cam.scale
+        key.cam.scale != cam.scale || pulse.is_some()
     }
 
     fn draw_map(&mut self, ctx: &Ctx, st: &State, cam: Camera, l: usize, dpr: f64) {

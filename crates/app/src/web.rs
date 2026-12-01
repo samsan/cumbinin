@@ -243,7 +243,10 @@ async fn boot() -> Result<(), JsValue> {
     theme_page(st.theme);
 
 
-    let renderer = render::Renderer::new()?;
+    let mut renderer = render::Renderer::new()?;
+    // Chi chiede meno movimento non vede l'impulso della selezione.
+    let reduced = window().match_media("(prefers-reduced-motion: reduce)").ok().flatten().is_some_and(|m| m.matches());
+    renderer.set_motion(!reduced);
     let mini = Minimap::new(el("minimap"), el("minicanvas").dyn_into()?, st.ds.bbox)?;
     APP.with(|a| {
         *a.borrow_mut() = Some(App {

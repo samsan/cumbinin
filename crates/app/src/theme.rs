@@ -75,6 +75,8 @@ pub struct MapStyle {
     pub hover: &'static str,
     /// Selezione: contorno, alone, velo.
     pub select: (&'static str, &'static str, &'static str),
+    /// Impulso della selezione (cerchio d'oro che si allarga e svanisce): anello e alone.
+    pub pulse: (&'static str, &'static str),
     /// Mirino: (colore, spessore), dal sotto al sopra.
     pub crosshair: [(&'static str, f64); 2],
 }
@@ -87,6 +89,10 @@ pub struct MiniStyle {
     pub city: &'static str,
     pub fill: &'static str,
 }
+
+/// Selezione e suo impulso: lo stesso oro in tutti e due gli stili.
+const SELECT: (&str, &str, &str) = ("#ffe68a", "rgba(255,220,120,1)", "rgba(255,240,190,0.25)");
+const PULSE: (&str, &str) = ("#ffd35c", "rgba(255,205,90,0.9)");
 
 pub const CIV: MapStyle = MapStyle {
     chrome: "#0a1622",
@@ -121,7 +127,8 @@ pub const CIV: MapStyle = MapStyle {
     place_halo: "rgba(6,9,14,0.85)",
     place_ink: ("#fff4d6", "#e6e0cf"),
     hover: "rgba(255,255,255,0.9)",
-    select: ("#ffe68a", "rgba(255,220,120,1)", "rgba(255,240,190,0.25)"),
+    select: SELECT,
+    pulse: PULSE,
     crosshair: [("rgba(5,8,12,0.8)", 4.0), ("#ffd35c", 2.0)],
 };
 
@@ -159,7 +166,8 @@ pub const ANTICA: MapStyle = MapStyle {
     place_halo: "rgba(244,234,208,0.85)",
     place_ink: ("#2f1f10", "#5a4630"),
     hover: "rgba(40,26,12,0.85)",
-    select: ("#8c1c13", "rgba(140,28,19,0.55)", "rgba(255,248,225,0.3)"),
+    select: SELECT,
+    pulse: PULSE,
     crosshair: [("rgba(250,242,220,0.9)", 4.0), ("#8c1c13", 2.0)],
 };
 
