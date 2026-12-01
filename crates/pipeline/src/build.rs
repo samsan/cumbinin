@@ -11,7 +11,8 @@
 //! 2021 che vi ricadono: la zona "extraurbana" non prevale dove la gente abita.
 //!
 //! Attorno all'area c'è una fascia di "nebbia di guerra" (terre vicine e mare) con il
-//! solo terreno, campionato su pochi punti per esagono.
+//! solo terreno, campionato su pochi punti per esagono, e la terra a cui appartiene ogni
+//! esagono (Stato, regione o mare: vedi `lands`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::geom::{Poly, PolyIndex};
 use crate::istat::{self, Loc, Sez21};
+use crate::lands::{self, Lands};
 use crate::ntn;
 use crate::omi::{self, RESIDENTIAL};
 use crate::project::{now_rfc3339, write_atomic, Lock, Project};
@@ -118,8 +120,8 @@ impl GroundAcc {
 }
 
 /// Nebbia attorno alle celle `inside`, fino a circa [`FOG_M`]: anelli di esagoni con il solo
-/// terreno, campionato su una griglia di punti interna a ogni esagono.
-fn fog_cells(layout: &Layout, inside: &HashSet<Hex>, terrain: &Terrain) -> Vec<FogCell> {
+/// terreno e la terra di appartenenza, campionati su una griglia di punti interna a ogni esagono.
+fn fog_cells(layout: &Layout, inside: &HashSet<Hex>, terrain: &Terrain, lands: Option<&Lands>) -> Vec<FogCell> {
     let rings = (FOG_M / (3f64.sqrt() * layout.size)).round().max(1.0) as u32;
     let mut dist: HashMap<Hex, u32> = HashMap::new();
     let mut frontier: Vec<Hex> = inside.iter().copied().collect();
@@ -157,11 +159,28 @@ fn fog_cells(layout: &Layout, inside: &HashSet<Hex>, terrain: &Terrain) -> Vec<F
     for (g, &i) in terrain.sample(&pts).iter().zip(&owner) {
         acc[i].add(g);
     }
-    hexes
+    let mut fog: Vec<FogCell> = hexes
         .iter()
         .zip(&acc)
-        .map(|(&(h, d), a)| FogCell { q: h.q, r: h.r, ground: a.mean(), fade: ((d - 1) * 3 / rings).min(2) as u8 })
-        .collect()
+        .map(|(&(h, d), a)| FogCell {
+            q: h.q,
+            r: h.r,
+            ground: a.mean(),
+            fade: ((d - 1) * 3 / rings).min(2) as u8,
+            neighbour: NO_NEIGHBOUR,
+        })
+        .collect();
+    if let Some(lands) = lands {
+        // I punti di ogni esagono sono contigui in `pts`.
+        let mut start = 0;
+        for (i, f) in fog.iter_mut().enumerate() {
+            let end = start + owner[start..].iter().take_while(|&&o| o == i).count();
+            f.neighbour = lands.classify(pts[start..end].iter().copied(), f.ground.relief() == Relief::Water);
+            start = end;
+        }
+        lands::settle(&mut fog);
+    }
+    fog
 }
 
 fn bump<K: PartialEq + Copy>(v: &mut Vec<(K, f64)>, k: K, w: f64) {
@@ -400,7 +419,9 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
 
     // Il terreno serve anche per la nebbia: riquadro allargato.
     let m = 2.0 * FOG_M;
-    let terrain = Terrain::load(p, [bbox[0] - m, bbox[1] - m, bbox[2] + m, bbox[3] + m], &mut warnings);
+    let around = [bbox[0] - m, bbox[1] - m, bbox[2] + m, bbox[3] + m];
+    let terrain = Terrain::load(p, around, &mut warnings);
+    let lands = Lands::load(p, around, &mut warnings);
     let ground = terrain.sample(&samples.iter().map(|s| (s.x, s.y)).collect::<Vec<_>>());
 
     // Valori per punto: valore della sezione / numero di punti.
@@ -535,7 +556,7 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
             .collect();
         cells.sort_by_key(|c| (c.r, c.q));
         let inside: HashSet<Hex> = cells.iter().map(|c| c.hex()).collect();
-        let fog = fog_cells(&layout, &inside, &terrain);
+        let fog = fog_cells(&layout, &inside, &terrain, lands.as_ref());
         let e21: f64 = cells.iter().filter_map(|c| c.stats.as_ref()).map(|s| s.edi21 as f64).sum();
         let e11: f64 = cells.iter().filter_map(|c| c.stats.as_ref()).map(|s| s.edi11 as f64).sum();
         let mut relief = [0usize; 5];
@@ -543,11 +564,12 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
             relief[g.relief() as usize] += 1;
         }
         eprintln!(
-            "  livello {:>4} m: {:>6} celle, {:>6} abitate, {:>6} di nebbia · pianura {}, collina {}, montagna {}, alta montagna {}, acqua {}",
+            "  livello {:>4} m: {:>6} celle, {:>6} abitate, {:>6} di nebbia ({} di nessuno) · pianura {}, collina {}, montagna {}, alta montagna {}, acqua {}",
             size,
             cells.len(),
             cells.iter().filter(|c| c.inhabited()).count(),
             fog.len(),
+            fog.iter().filter(|f| f.neighbour == NO_NEIGHBOUR).count(),
             relief[0],
             relief[1],
             relief[2],
@@ -558,6 +580,23 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
         edi11_levels.push(e11);
         levels.push(Level { size, cells, fog });
     }
+
+    // Terre attorno all'area: i posti per i nomi vengono dal livello da 1,5 km (la fascia di
+    // nebbia è di tre anelli, quello di mezzo tiene il nome lontano dai bordi).
+    let neighbours = match (lands, levels.get(1)) {
+        (Some(l), Some(mid)) => {
+            let mut list = l.list;
+            let anchors = lands::label_anchors(mid, &Layout::new(mid.size, origin), list.len());
+            for (n, a) in list.iter_mut().zip(anchors) {
+                n.labels = a;
+            }
+            let list = lands::prune(list, &mut levels);
+            let names: Vec<String> = list.iter().map(|n| format!("{} ({} posti per il nome)", n.name, n.labels.len())).collect();
+            eprintln!("  terre attorno all'area: {}", names.join(", "));
+            list
+        }
+        _ => Vec::new(),
+    };
 
     let edi21_sections: f64 = sez21.iter().map(|s| s.edi).sum();
     let edi11_sections: f64 = sez11.iter().map(|s| s.e3).sum();
@@ -583,6 +622,7 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
         growth_ref,
         omi_published,
         ntn_years,
+        neighbours,
     };
 
     // ---------------------------------------------------------------- riepilogo

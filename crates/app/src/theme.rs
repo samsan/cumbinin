@@ -52,6 +52,14 @@ pub struct MapStyle {
     pub waves: &'static str,
     /// Trasparenza dei simboli del terreno nella nebbia.
     pub fog_glyphs: f64,
+    /// Confini delle terre attorno all'area, nella nebbia (pieni per gli Stati, a trattini per le
+    /// regioni): filo e bordo in contrasto sotto.
+    pub frontier: (&'static str, &'static str),
+    /// Nomi delle terre attorno all'area, per Stati, regioni e mare: (font, corpo px, spaziatura px).
+    pub realm_font: [(&'static str, f64, f64); 3],
+    /// Inchiostro dei nomi di terre e mare, e loro alone.
+    pub realm_ink: (&'static str, &'static str),
+    pub realm_halo: &'static str,
     pub banner_shadow: &'static str,
     pub banner_bg: &'static str,
     pub banner_ink: &'static str,
@@ -84,6 +92,14 @@ pub const CIV: MapStyle = MapStyle {
     hills: "rgba(30,36,20,0.55)",
     waves: "rgba(170,215,235,0.32)",
     fog_glyphs: 0.4,
+    frontier: ("#e2c47e", "rgba(5,8,12,0.55)"),
+    realm_font: [
+        ("600 15px Cinzel, Georgia, serif", 15.0, 6.0),
+        ("600 12px Cinzel, Georgia, serif", 12.0, 4.0),
+        ("italic 500 15px Georgia, 'Times New Roman', serif", 15.0, 3.0),
+    ],
+    realm_ink: ("rgba(236,224,196,0.82)", "rgba(170,215,235,0.8)"),
+    realm_halo: "rgba(6,9,14,0.75)",
     banner_shadow: "rgba(0,0,0,0.4)",
     banner_bg: "rgba(13,19,28,0.92)",
     banner_ink: "#f4ead0",
@@ -113,6 +129,14 @@ pub const ANTICA: MapStyle = MapStyle {
     hills: "rgba(70,48,24,0.7)",
     waves: "rgba(46,84,96,0.55)",
     fog_glyphs: 0.5,
+    frontier: ("rgba(140,28,19,0.85)", "rgba(250,242,220,0.45)"),
+    realm_font: [
+        ("400 16px 'Uncial Antiqua', Georgia, serif", 16.0, 6.0),
+        ("400 13px 'Uncial Antiqua', Georgia, serif", 13.0, 4.0),
+        ("italic 500 16px 'EB Garamond', Georgia, serif", 16.0, 3.0),
+    ],
+    realm_ink: ("rgba(58,38,20,0.82)", "rgba(46,84,96,0.9)"),
+    realm_halo: "rgba(244,234,208,0.75)",
     banner_shadow: "rgba(58,38,20,0.35)",
     banner_bg: "rgba(246,237,212,0.95)",
     banner_ink: "#3a2716",

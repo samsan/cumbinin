@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::hex::Hex;
 
 /// Incrementare quando cambia il formato binario.
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 
 /// Raggi (m) dei livelli di dettaglio, dal più grossolano al più fine.
 pub const LEVEL_SIZES: [f64; 4] = [4000.0, 1500.0, 500.0, 200.0];
@@ -44,7 +44,42 @@ pub struct Dataset {
     pub omi_published: u16,
     /// Anni dei volumi di compravendita (NTN), crescenti: indici di `Comune::ntn`.
     pub ntn_years: Vec<u16>,
+    /// Terre attorno all'area (Stati, altre regioni, mare): indici di `FogCell::neighbour`.
+    pub neighbours: Vec<Neighbour>,
 }
+
+/// Terra attorno all'area, nella fascia di nebbia: ne vengono i confini e il nome sulla mappa.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Neighbour {
+    /// Codice stabile: ISO 3166-1 alpha-3 per gli Stati ("AUT"), "IT" e il codice ISTAT per le
+    /// regioni italiane ("IT05"), "SEA" per il mare.
+    pub code: String,
+    /// Nome italiano dalla fonte; l'app traduce i codici che conosce.
+    pub name: String,
+    pub realm: Realm,
+    /// Dove scrivere il nome, dal posto principale agli altri lungo la fascia.
+    pub labels: Vec<LabelAnchor>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Realm {
+    Nation,
+    Region,
+    Sea,
+}
+
+/// Posto per il nome di una terra: punto (sistema di lavoro) e direzione unitaria che si
+/// allontana dall'area, per spostare il nome finché non copre l'area.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct LabelAnchor {
+    pub x: f64,
+    pub y: f64,
+    pub dx: f32,
+    pub dy: f32,
+}
+
+/// `FogCell::neighbour` di una cella di nebbia di nessuno (fuori dalle fonti).
+pub const NO_NEIGHBOUR: u8 = u8::MAX;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Tipologia {
@@ -155,6 +190,8 @@ pub struct FogCell {
     pub ground: Ground,
     /// Distanza dall'area: 0 vicino, 2 lontano (la nebbia si infittisce).
     pub fade: u8,
+    /// Terra della cella: indice in `Dataset::neighbours`, o [`NO_NEIGHBOUR`].
+    pub neighbour: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

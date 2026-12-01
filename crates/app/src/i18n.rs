@@ -49,7 +49,22 @@ impl Lang {
             Lang::En => &EN,
         }
     }
+
+    /// Nome di una terra attorno all'area per il suo codice nel dataset; per gli altri codici
+    /// vale il nome italiano della fonte.
+    pub fn land_name(self, code: &str) -> Option<&'static str> {
+        LANDS.iter().find(|l| l.0 == code).map(|l| l.1[self as usize])
+    }
 }
+
+/// Terre attorno all'area (codici di `Neighbour::code`): italiano, friulano, inglese.
+const LANDS: [(&str, [&str; 3]); 5] = [
+    ("AUT", ["Austria", "Austrie", "Austria"]),
+    ("SVN", ["Slovenia", "Slovenie", "Slovenia"]),
+    ("HRV", ["Croazia", "Cravuazie", "Croatia"]),
+    ("IT05", ["Veneto", "Venit", "Veneto"]),
+    ("SEA", ["Mare Adriatico", "Mâr Adriatic", "Adriatic Sea"]),
+];
 
 /// Sostituisce in ordine i segnaposto `{}` di `s` con `args`.
 pub fn fill(s: &str, args: &[&str]) -> String {
