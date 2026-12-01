@@ -4,7 +4,8 @@
 //!   mappa costa una copia; zoomando si scala la copia e si ridisegna nitido a fine gesto.
 //! - `fx`: contorni di passaggio del mouse e di selezione e mirino da tastiera, ridisegnati a ogni frame.
 //!
-//! Attorno all'area c'è la nebbia (terre vicine e mare): solo terreno, sfumato verso il mare.
+//! Attorno all'area c'è la nebbia (terre vicine e mare): solo terreno, sfumato verso il mare,
+//! con i confini e i nomi degli Stati e delle regioni vicine e del mare.
 //! Font e colori vengono dallo stile del sito ([`crate::theme::MapStyle`]).
 //!
 //! Prestazioni del ridisegno: si visitano solo le righe di esagoni visibili, gli esagoni
@@ -15,7 +16,7 @@ use std::ops::Range;
 
 use cumbinin_core::color::Rgb;
 use cumbinin_core::hex::{Hex, CORNER_UNIT};
-use cumbinin_core::model::Relief;
+use cumbinin_core::model::{LabelAnchor, Realm, Relief, NO_NEIGHBOUR};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement, HtmlImageElement};
 
@@ -25,6 +26,11 @@ use crate::theme::MapStyle;
 const BANNER_H: f64 = 20.0;
 /// Raggio a schermo (px) da cui, con la lente prezzo, ogni esagono abitato mostra il suo €/m².
 const CELL_VALUE_R: f64 = 22.0;
+/// Nomi delle terre attorno all'area: passo e passi massimi con cui il nome si allontana
+/// dall'area, e distanza minima (px) tra due nomi uguali.
+const PUSH_STEP: f64 = 6.0;
+const PUSH_STEPS: usize = 30;
+const SAME_NAME_GAP: f64 = 700.0;
 
 /// Margine del buffer oltre la vista, per lato, in frazione della vista.
 const OVERSCAN: f64 = 0.25;
@@ -269,7 +275,7 @@ impl Renderer {
                 glyphs.extend(glyph(c.ground.relief(), c.q, c.r, sx, sy));
             }
         }
-        for i in fog_range {
+        for i in fog_range.clone() {
             let f = &level.fog[i];
             let (x, y) = li.layout.center(Hex::new(f.q, f.r));
             if !visible(x, y) {
@@ -287,13 +293,9 @@ impl Renderer {
         // Aggiunge al path i lati nella vista; `inset` sposta il lato verso il centro (frazione
         // del raggio), `trim` lo accorcia a entrambi gli estremi (frazione della lunghezza).
         let edges_path = |edges: &[(u32, u8)], inset: f64, trim: f64| {
-            let k = 1.0 - inset;
             for &(i, e) in edges {
                 let Some((sx, sy)) = screen(i as usize) else { continue };
-                let (a, b) = (line_c[e as usize], line_c[(e as usize + 1) % 6]);
-                let (a, b) = ((a.0 + (b.0 - a.0) * trim, a.1 + (b.1 - a.1) * trim), (b.0 + (a.0 - b.0) * trim, b.1 + (a.1 - b.1) * trim));
-                ctx.move_to(sx + a.0 * k, sy + a.1 * k);
-                ctx.line_to(sx + b.0 * k, sy + b.1 * k);
+                edge_to(ctx, sx, sy, &line_c, e, inset, trim);
             }
         };
 
@@ -382,11 +384,53 @@ impl Renderer {
             ctx.stroke();
         }
 
+        // Confini delle terre attorno all'area, pieni per gli Stati e a trattini tra regioni, che
+        // sfumano con la nebbia: verso l'area un filo rientrante nella nebbia (sul lato c'è
+        // l'alone), tra due terre un filo sul lato. Dopo i confini comunali: la loro ombra non li copre.
+        let lw = (r * 0.1).clamp(1.4, 3.0);
+        let fronts = [(edge_slice(&li.frontiers, &fog_range), (lw * 1.3).min(r * 0.25) / r), (edge_slice(&li.land_frontiers, &fog_range), 0.0)];
+        let fog_realm = |i: u32| st.ds.neighbours.get(level.fog[i as usize].neighbour as usize).map(|n| n.realm);
+        // Un confine è regionale se lo sono le terre ai due lati (l'area è una regione).
+        let regional = |i: u32, e: u8, toward_area: bool| {
+            let f = &level.fog[i as usize];
+            let other = || li.fog_map.get(&Hex::new(f.q, f.r).edge_neighbor(e as usize)).and_then(|&j| fog_realm(j));
+            fog_realm(i) == Some(Realm::Region) && (toward_area || other() == Some(Realm::Region))
+        };
+        if fronts.iter().any(|(edges, _)| !edges.is_empty()) {
+            for region in [false, true] {
+                ctx.set_line_cap(if region { "butt" } else { "square" });
+                for (fade, alpha) in [1.0, 0.7, 0.4].into_iter().enumerate() {
+                    ctx.begin_path();
+                    for (n, &(edges, inset)) in fronts.iter().enumerate() {
+                        for &(i, e) in edges {
+                            let f = &level.fog[i as usize];
+                            let (x, y) = li.layout.center(Hex::new(f.q, f.r));
+                            if f.fade.min(2) as usize != fade || !visible(x, y) || regional(i, e, n == 0) != region {
+                                continue;
+                            }
+                            let (sx, sy) = cam.to_screen(x, y);
+                            edge_to(ctx, sx, sy, &line_c, e, inset, if region { 0.2 } else { 0.0 });
+                        }
+                    }
+                    ctx.set_global_alpha(alpha);
+                    // Sotto, un filo più largo in contrasto con la nebbia.
+                    for (color, w) in [(sty.frontier.1, lw + 2.0), (sty.frontier.0, lw)] {
+                        ctx.set_stroke_style_str(color);
+                        ctx.set_line_width(w);
+                        ctx.stroke();
+                    }
+                }
+            }
+            ctx.set_global_alpha(1.0);
+            ctx.set_line_cap("square");
+        }
+
         let placed = self.labels(ctx, st, &cam, l, r);
 
-        // Da vicino, con la lente prezzo: il €/m² su ogni esagono abitato, scuro sui colori
-        // chiari e chiaro su quelli scuri; salta gli esagoni dove coprirebbe banner e nomi.
-        if st.lens == Lens::Price && r >= CELL_VALUE_R {
+        // Da vicino, con la lente prezzo il €/m² e con quella dei volumi la quota di compravendite
+        // del comune su ogni esagono abitato, scuro sui colori chiari e chiaro su quelli scuri;
+        // salta gli esagoni dove coprirebbe banner e nomi.
+        if matches!(st.lens, Lens::Price | Lens::Sales) && r >= CELL_VALUE_R {
             let fs = (r * 0.4).clamp(10.0, 16.0);
             ctx.set_font(&format!("700 {fs:.0}px {}", sty.number_family));
             ctx.set_text_align("center");
@@ -394,14 +438,13 @@ impl Renderer {
             for i in range.clone() {
                 let c = &level.cells[i];
                 let Some((sx, sy)) = screen(i).filter(|_| c.inhabited()) else { continue };
-                let Some(p) = st.cell_value(c) else { continue };
-                let text = st.fmt_value(p.mid);
+                let Some((text, bg)) = st.cell_number(c) else { continue };
                 let hw = fs * 0.3 * text.len() as f64; // metà larghezza, stimata: misurarla costa
                 let rect = Rect { x0: sx - hw, y0: sy - fs / 2.0, x1: sx + hw, y1: sy + fs / 2.0 };
                 if placed.iter().any(|q| q.hits(&rect, 2.0)) {
                     continue;
                 }
-                let dark = luminance(st.price_color(p.mid)) > 150.0;
+                let dark = luminance(bg) > 150.0;
                 ctx.set_fill_style_str(if dark { sty.number_text.0 } else { sty.number_text.1 });
                 let _ = ctx.fill_text(&text, sx, sy);
             }
@@ -512,6 +555,8 @@ impl Renderer {
             ctx.stroke();
         }
 
+        self.neighbour_labels(ctx, st, cam, l, r, &mut placed);
+
         // Località (frazioni, borghi) quando si è abbastanza vicini.
         if l < 2 {
             return placed;
@@ -556,6 +601,94 @@ impl Renderer {
         }
         placed
     }
+
+    /// Nomi delle terre attorno all'area, nella nebbia o appena fuori, mai sopra l'area o sopra
+    /// un'altra terra: da uno dei posti scelti dalla pipeline il nome si allontana dall'area finché
+    /// non sta tutto sulla sua terra o sul vuoto. Lo stesso nome si ripete solo lontano.
+    fn neighbour_labels(&self, ctx: &Ctx, st: &State, cam: &Camera, l: usize, r: f64, placed: &mut Vec<Rect>) {
+        let (li, fog) = (&st.idx[l], &st.ds.levels[l].fog);
+        let sty = st.style();
+        // Di chi è un punto dello schermo: `None` per l'area, altrimenti la terra (`NO_NEIGHBOUR`: il vuoto).
+        let owner = |sx: f64, sy: f64| {
+            let (x, y) = cam.to_world(sx, sy);
+            let h = li.layout.hex_at(x, y);
+            (!li.map.contains_key(&h)).then(|| li.fog_map.get(&h).map_or(NO_NEIGHBOUR, |&i| fog[i as usize].neighbour))
+        };
+        // Prima gli Stati, poi le regioni, poi il mare.
+        let mut order: Vec<usize> = (0..st.ds.neighbours.len()).collect();
+        order.sort_by_key(|&k| st.ds.neighbours[k].realm as u8);
+        let reach = PUSH_STEP * PUSH_STEPS as f64;
+        let mut shown: Vec<(usize, f64, f64)> = Vec::new();
+        ctx.save();
+        ctx.set_text_align("center");
+        ctx.set_text_baseline("middle");
+        ctx.set_line_join("round");
+        ctx.set_line_width(3.0);
+        ctx.set_stroke_style_str(sty.realm_halo);
+        for k in order {
+            let nb = &st.ds.neighbours[k];
+            let (font, size, spacing) = sty.realm_font[nb.realm as usize];
+            ctx.set_font(font);
+            let _ = js_sys::Reflect::set(ctx, &"letterSpacing".into(), &format!("{spacing}px").into());
+            ctx.set_fill_style_str(if nb.realm == Realm::Sea { sty.realm_ink.1 } else { sty.realm_ink.0 });
+            let name = &st.neighbour_names[k];
+            let w = text_w(ctx, name);
+            // Punti di controllo più fitti degli esagoni, perché nessuno sfugga.
+            let gap = r.clamp(4.0, 12.0);
+            let (nx, ny) = (((w + 4.0) / gap).ceil().max(2.0) as usize, ((size * 1.2) / gap).ceil().max(2.0) as usize);
+            // Da lontano (tutta l'area in vista) nell'ordine della pipeline, dal posto a metà della
+            // fascia; da vicino prima i posti più vicini al centro della vista: il nome sta dove si guarda.
+            let mut spots: Vec<(f64, f64, &LabelAnchor)> = nb
+                .labels
+                .iter()
+                .map(|a| {
+                    let (sx, sy) = cam.to_screen(a.x, a.y);
+                    (sx, sy, a)
+                })
+                .filter(|&(sx, sy, _)| sx > -reach - w && sx < cam.w + reach + w && sy > -reach && sy < cam.h + reach)
+                .collect();
+            let center = |x: f64, y: f64| (x - cam.w / 2.0).hypot(y - cam.h / 2.0);
+            if l >= 2 {
+                spots.sort_by(|p, q| center(p.0, p.1).total_cmp(&center(q.0, q.1)));
+            }
+            for (sx, sy, a) in spots {
+                if shown.iter().any(|&(j, x, y)| j == k && (x - sx).hypot(y - sy) < SAME_NAME_GAP) {
+                    continue;
+                }
+                let found = (0..=PUSH_STEPS).find_map(|s| {
+                    let t = s as f64 * PUSH_STEP;
+                    let (cx, cy) = (sx + a.dx as f64 * t, sy - a.dy as f64 * t);
+                    let rect = Rect { x0: cx - w / 2.0 - 2.0, y0: cy - size * 0.6, x1: cx + w / 2.0 + 2.0, y1: cy + size * 0.6 };
+                    let free = (0..=nx).all(|i| {
+                        (0..=ny).all(|j| {
+                            let px = rect.x0 + (rect.x1 - rect.x0) * i as f64 / nx as f64;
+                            let py = rect.y0 + (rect.y1 - rect.y0) * j as f64 / ny as f64;
+                            owner(px, py).is_some_and(|o| o as usize == k || o == NO_NEIGHBOUR)
+                        })
+                    });
+                    (free && !placed.iter().any(|p| p.hits(&rect, 4.0))).then_some((rect, cx, cy))
+                });
+                let Some((rect, cx, cy)) = found else { continue };
+                placed.push(rect);
+                shown.push((k, cx, cy));
+                // La spaziatura segue anche l'ultima lettera: si ricentra il testo.
+                let _ = ctx.stroke_text(name, cx + spacing / 2.0, cy);
+                let _ = ctx.fill_text(name, cx + spacing / 2.0, cy);
+            }
+        }
+        ctx.restore();
+    }
+}
+
+/// Aggiunge al path il lato `e` dell'esagono centrato in (`sx`, `sy`) con vertici `c`: `inset`
+/// lo sposta verso il centro (frazione del raggio), `trim` lo accorcia ai due estremi
+/// (frazione della lunghezza).
+pub(crate) fn edge_to(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6], e: u8, inset: f64, trim: f64) {
+    let k = 1.0 - inset;
+    let (a, b) = (c[e as usize], c[(e as usize + 1) % 6]);
+    let (a, b) = ((a.0 + (b.0 - a.0) * trim, a.1 + (b.1 - a.1) * trim), (b.0 + (a.0 - b.0) * trim, b.1 + (a.1 - b.1) * trim));
+    ctx.move_to(sx + a.0 * k, sy + a.1 * k);
+    ctx.line_to(sx + b.0 * k, sy + b.1 * k);
 }
 
 /// Dove copiare il buffer (disegnato con `buf`) per la camera `cam`: x, y, larghezza, altezza.
@@ -573,7 +706,7 @@ fn covers(p: &(f64, f64, f64, f64), cam: &Camera) -> bool {
 }
 
 /// Vertici dell'esagono di raggio `k` px, relativi al centro, in coordinate schermo.
-fn corners(k: f64) -> [(f64, f64); 6] {
+pub(crate) fn corners(k: f64) -> [(f64, f64); 6] {
     CORNER_UNIT.map(|(dx, dy)| (dx * k, -dy * k))
 }
 
@@ -607,7 +740,7 @@ fn text_w(ctx: &Ctx, s: &str) -> f64 {
 }
 
 /// Sotto-percorso esagonale (il `fill()` chiude da sé i sotto-percorsi).
-fn hex_path(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6]) {
+pub(crate) fn hex_path(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6]) {
     ctx.move_to(sx + c[0].0, sy + c[0].1);
     for p in &c[1..] {
         ctx.line_to(sx + p.0, sy + p.1);

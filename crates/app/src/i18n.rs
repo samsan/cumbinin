@@ -49,7 +49,22 @@ impl Lang {
             Lang::En => &EN,
         }
     }
+
+    /// Nome di una terra attorno all'area per il suo codice nel dataset; per gli altri codici
+    /// vale il nome italiano della fonte.
+    pub fn land_name(self, code: &str) -> Option<&'static str> {
+        LANDS.iter().find(|l| l.0 == code).map(|l| l.1[self as usize])
+    }
 }
+
+/// Terre attorno all'area (codici di `Neighbour::code`): italiano, friulano, inglese.
+const LANDS: [(&str, [&str; 3]); 5] = [
+    ("AUT", ["Austria", "Austrie", "Austria"]),
+    ("SVN", ["Slovenia", "Slovenie", "Slovenia"]),
+    ("HRV", ["Croazia", "Cravuazie", "Croatia"]),
+    ("IT05", ["Veneto", "Venit", "Veneto"]),
+    ("SEA", ["Mare Adriatico", "Mâr Adriatic", "Adriatic Sea"]),
+];
 
 /// Sostituisce in ordine i segnaposto `{}` di `s` con `args`.
 pub fn fill(s: &str, args: &[&str]) -> String {
@@ -107,6 +122,7 @@ pub struct T {
     pub zoom_in: &'static str,
     pub zoom_out: &'static str,
     pub zoom_home: &'static str,
+    pub minimap: &'static str,
     pub legend: &'static str,
     pub disclaimer: &'static str,
     pub data: &'static str,
@@ -244,6 +260,7 @@ pub static IT: T = T {
     zoom_in: "Avvicina",
     zoom_out: "Allontana",
     zoom_home: "Vista iniziale",
+    minimap: "Minimappa: dove sei nella regione (tocca o trascina per spostarti)",
     legend: "Legenda",
     disclaimer: "⚠ Esperimento non ufficiale, dati indicativi: verifica sempre i dati ufficiali prima di decidere.",
     data: "Dati:",
@@ -381,6 +398,7 @@ pub static FUR: T = T {
     zoom_in: "Ingrandìs",
     zoom_out: "Impiçulìs",
     zoom_home: "Viodude iniziâl",
+    minimap: "Mape piçule: dulà che tu sês te regjon (tocje o strissine par movi la mape)",
     legend: "Leiende",
     disclaimer: "⚠ Esperiment no uficiâl, dâts indicatîfs: controle simpri i dâts uficiâi prime di decidi.",
     data: "Dâts:",
@@ -518,6 +536,7 @@ pub static EN: T = T {
     zoom_in: "Zoom in",
     zoom_out: "Zoom out",
     zoom_home: "Home view",
+    minimap: "Minimap: where you are in the region (tap or drag to move)",
     legend: "Legend",
     disclaimer: "⚠ Unofficial experiment, indicative figures: always check the official data before deciding.",
     data: "Data:",

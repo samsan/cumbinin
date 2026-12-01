@@ -87,6 +87,12 @@ pub struct LevelIdx {
     pub zone_edges: Vec<(u32, u8)>,
     /// Lati sul bordo esterno dell'area.
     pub outer: Vec<(u32, u8)>,
+    /// Celle di nebbia per esagono.
+    pub fog_map: HashMap<Hex, u32>,
+    /// Confini delle terre attorno all'area (Stati e regioni; il mare non ne ha), come
+    /// (cella di nebbia, lato): verso l'area, e tra due terre (una volta sola per lato).
+    pub frontiers: Vec<(u32, u8)>,
+    pub land_frontiers: Vec<(u32, u8)>,
 }
 
 #[derive(Clone, Debug)]
@@ -136,6 +142,8 @@ pub struct State {
     civ_idx: Vec<u8>,
     /// Nomi dei comuni in maiuscolo, per i banner.
     pub comune_upper: Vec<String>,
+    /// Nomi delle terre attorno all'area come si scrivono sulla mappa (Stati e regioni in maiuscolo).
+    pub neighbour_names: Vec<String>,
     /// Indice colore per cella, per livello: `base * NSHADE + ombreggiatura` (vedi `palette`).
     pub cell_color: Vec<Vec<u16>>,
     /// Come `cell_color`, per le celle di nebbia attorno all'area.
@@ -163,6 +171,11 @@ pub const SALES_MAX: f32 = 0.04;
 pub const STALE_SEMESTERS: usize = 4;
 /// Zoom massimo, in pixel per metro.
 pub const MAX_SCALE: f64 = 0.8;
+/// Minimappa: compare quando la vista mostra meno di questa parte della regione sul lato più
+/// tagliato, cioè circa 2,5 volte più vicino della vista iniziale, su ogni schermo; sparisce sopra
+/// `MINIMAP_HIDE`. Lo scarto tra le due soglie evita che lampeggi sul confine.
+pub const MINIMAP_SHOW: f64 = 0.45;
+pub const MINIMAP_HIDE: f64 = 0.55;
 /// Quanto la nebbia attorno all'area sfuma il terreno verso il mare, per distanza.
 const FOG_MIX: [f32; 3] = [0.45, 0.62, 0.78];
 const PRICE_BUCKETS: usize = 64;
@@ -185,7 +198,7 @@ fn shaded(c: Rgb, step: f32, shadow: Rgb) -> Rgb {
 
 impl State {
     pub fn new(ds: Dataset, w: f64, h: f64) -> State {
-        let idx: Vec<LevelIdx> = ds.levels.iter().map(|l| build_level_idx(l, ds.origin)).collect();
+        let idx: Vec<LevelIdx> = ds.levels.iter().map(|l| build_level_idx(l, ds.origin, &ds.neighbours)).collect();
         let mut place_order: Vec<u32> = (0..ds.places.len() as u32).collect();
         place_order.sort_by_key(|&i| ds.places[i as usize].kind);
         let mut comune_order: Vec<u16> = (0..ds.comuni.len() as u16).collect();
@@ -207,6 +220,7 @@ impl State {
             comune_color: Vec::new(),
             civ_idx: color_comuni(&ds, idx.last()),
             comune_upper: Vec::new(),
+            neighbour_names: Vec::new(),
             cell_color: Vec::new(),
             fog_color: Vec::new(),
             palette: Vec::new(),
@@ -254,6 +268,15 @@ impl State {
     /// Banner e ricerca nella lingua corrente.
     fn refresh_names(&mut self) {
         self.comune_upper = (0..self.ds.comuni.len()).map(|ci| self.comune_name(ci).to_uppercase()).collect();
+        self.neighbour_names = self
+            .ds
+            .neighbours
+            .iter()
+            .map(|n| {
+                let name = self.lang.land_name(&n.code).unwrap_or(&n.name);
+                if n.realm == Realm::Sea { name.to_string() } else { name.to_uppercase() }
+            })
+            .collect();
         self.search = self.build_search();
     }
 
@@ -334,6 +357,27 @@ impl State {
         self.cam.cx -= dx / self.cam.scale;
         self.cam.cy += dy / self.cam.scale;
         self.clamp_center();
+    }
+
+    /// Centra la vista in (`x`, `y`) senza cambiare lo zoom (trascinando sulla minimappa).
+    pub fn center_on(&mut self, x: f64, y: f64) {
+        self.anim = None;
+        self.cam.cx = x;
+        self.cam.cy = y;
+        self.clamp_center();
+    }
+
+    /// Quanta parte della regione sta nella vista, sul lato più tagliato: circa 1 nella vista
+    /// iniziale (che la adatta a uno dei due lati), 0,1 quando su quel lato se ne vede un decimo.
+    /// Sull'altro lato lo schermo può avere spazio vuoto (largo sul computer, alto sul telefono).
+    pub fn view_fraction(&self) -> f64 {
+        let (b, v) = (self.ds.bbox, self.cam.view_bbox(0.0));
+        ((v[2] - v[0]) / (b[2] - b[0]).max(1.0)).min((v[3] - v[1]) / (b[3] - b[1]).max(1.0))
+    }
+
+    /// Se mostrare la minimappa, sapendo se era già mostrata (vedi `MINIMAP_SHOW`).
+    pub fn minimap_visible(&self, was: bool) -> bool {
+        self.view_fraction() < if was { MINIMAP_HIDE } else { MINIMAP_SHOW }
     }
 
     fn clamp_center(&mut self) {
@@ -525,6 +569,17 @@ impl State {
     /// Valore della cella per il mercato, la tipologia e il semestre correnti.
     pub fn cell_value(&self, c: &Cell) -> Option<PriceView> {
         c.value(&self.ds, self.market, self.tip, self.sem)
+    }
+
+    /// Numero da scrivere su un esagono abitato visto da vicino, con il colore su cui sta (per
+    /// scegliere l'inchiostro): il €/m² con la lente prezzo, la quota di compravendite del comune
+    /// con quella dei volumi. Le lenti del censimento non hanno numeri sugli esagoni.
+    pub fn cell_number(&self, c: &Cell) -> Option<(String, Rgb)> {
+        match self.lens {
+            Lens::Price => self.cell_value(c).map(|p| (self.fmt_value(p.mid), self.price_color(p.mid))),
+            Lens::Sales => self.sales_rate(c.comune as usize).map(|r| (fmt::pct1(r as f64), ramp(self.pal().sales, (r / SALES_MAX).clamp(0.0, 1.0)))),
+            Lens::Age | Lens::Recent => None,
+        }
     }
 
     /// Posizione 0..1 di un valore €/m² nella scala.
@@ -820,7 +875,7 @@ impl State {
     }
 }
 
-fn build_level_idx(l: &Level, origin: [f64; 2]) -> LevelIdx {
+fn build_level_idx(l: &Level, origin: [f64; 2], neighbours: &[Neighbour]) -> LevelIdx {
     let layout = Layout::new(l.size, origin);
     let map: HashMap<Hex, u32> = l.cells.iter().enumerate().map(|(i, c)| (c.hex(), i as u32)).collect();
     let mut borders = Vec::new();
@@ -848,7 +903,24 @@ fn build_level_idx(l: &Level, origin: [f64; 2]) -> LevelIdx {
             }
         }
     }
-    LevelIdx { layout, map, borders, zone_edges, outer }
+    // Confini nella nebbia: tra uno Stato o una regione e l'area o un'altra terra; non sulla costa.
+    let fog_map: HashMap<Hex, u32> = l.fog.iter().enumerate().map(|(i, f)| (Hex::new(f.q, f.r), i as u32)).collect();
+    let land = |k: u8| neighbours.get(k as usize).is_some_and(|n| n.realm != Realm::Sea);
+    let (mut frontiers, mut land_frontiers) = (Vec::new(), Vec::new());
+    for (i, f) in l.fog.iter().enumerate().filter(|(_, f)| land(f.neighbour)) {
+        for e in 0..6u8 {
+            let h = Hex::new(f.q, f.r).edge_neighbor(e as usize);
+            if map.contains_key(&h) {
+                frontiers.push((i as u32, e));
+            } else if let Some(&j) = fog_map.get(&h) {
+                let k = l.fog[j as usize].neighbour;
+                if (i as u32) < j && k != f.neighbour && land(k) {
+                    land_frontiers.push((i as u32, e));
+                }
+            }
+        }
+    }
+    LevelIdx { layout, map, borders, zone_edges, outer, fog_map, frontiers, land_frontiers }
 }
 
 fn default_domain(market: Market) -> (f32, f32) {
@@ -968,7 +1040,7 @@ mod tests {
                 OmiZone { comune: 1, code: "B1".into(), fascia: "B".into(), descr: "CENTRO".into(), quotes: vec![vec![None]] },
             ],
             places: vec![Place { name: "Cavolano".into(), name_fur: None, kind: 3, x: 0.0, y: 0.0, comune: 0 }],
-            levels: vec![Level { size: 500.0, cells, fog: vec![FogCell { q: 2, r: 0, ground: Ground { water: 100, ..Default::default() }, fade: 1 }] }],
+            levels: vec![Level { size: 500.0, cells, fog: vec![FogCell { q: 2, r: 0, ground: Ground { water: 100, ..Default::default() }, fade: 1, neighbour: NO_NEIGHBOUR }] }],
             ..Default::default()
         }
     }
@@ -1126,6 +1198,9 @@ mod tests {
         st.set_lens(Lens::Sales);
         assert_eq!(st.comune_value_text(0), "2,9%", "58 compravendite su 2000 abitazioni");
         assert_eq!(st.comune_value_text(1), "—");
+        let (c0, c1) = (&st.ds.levels[0].cells[0], &st.ds.levels[0].cells[1]);
+        assert_eq!(st.cell_number(c0).map(|n| n.0).as_deref(), Some("2,9%"), "da vicino, la quota anche sugli esagoni");
+        assert_eq!(st.cell_number(c1), None, "comune senza dato: niente numero");
         let bucket = |st: &State, i: usize| st.cell_color[0][i] as usize / NSHADE;
         assert_eq!(bucket(&st, 1), PRICE_BUCKETS, "abitato, senza dato");
         let b2025 = bucket(&st, 0);
@@ -1156,6 +1231,53 @@ mod tests {
         // Le due celle sono vicine (lato 0 di (0,0)) e di comuni diversi.
         assert!(st.idx[0].borders.contains(&(0, 0)));
         assert_ne!(st.comune_color[0], st.comune_color[1]);
+    }
+
+    #[test]
+    fn frontiers_and_names_of_neighbouring_lands() {
+        let mut ds = tiny_dataset();
+        let nb = |code: &str, realm| Neighbour { code: code.into(), name: code.into(), realm, labels: vec![] };
+        ds.neighbours = vec![nb("AUT", Realm::Nation), nb("SVN", Realm::Nation), nb("SEA", Realm::Sea)];
+        let fog = |q, r, neighbour| FogCell { q, r, ground: Ground::default(), fade: 0, neighbour };
+        // Austria accanto all'area (lato 3 di (2,0) verso (1,0)), Slovenia accanto all'Austria
+        // (lato 0), mare sotto (lato 1): il mare non ha confini.
+        ds.levels[0].fog = vec![fog(2, 0, 0), fog(3, 0, 1), fog(2, 1, 2)];
+        let mut st = State::new(ds, 800.0, 600.0);
+        assert_eq!(st.idx[0].frontiers, vec![(0, 3)]);
+        assert_eq!(st.idx[0].land_frontiers, vec![(0, 0)], "tra due terre un lato solo, una volta");
+        assert_eq!(st.neighbour_names, ["AUSTRIA", "SLOVENIA", "Mare Adriatico"]);
+        st.set_lang(Lang::Fur);
+        assert_eq!(st.neighbour_names, ["AUSTRIE", "SLOVENIE", "Mâr Adriatic"]);
+    }
+
+    #[test]
+    fn minimap_after_zooming_in() {
+        for (w, h) in [(1400.0, 900.0), (390.0, 600.0)] {
+            // Grande come il FVG: il riquadro di prova (3 km) arriva allo zoom massimo prima.
+            let mut ds = tiny_dataset();
+            ds.bbox = [0.0, 0.0, 150_000.0, 120_000.0];
+            let mut st = State::new(ds, w, h);
+            st.fit_home();
+            assert!(!st.minimap_visible(false), "vista iniziale: la regione è tutta in vista");
+            let (cx, cy) = (st.cam.w / 2.0, st.cam.h / 2.0);
+            st.zoom_at(cx, cy, 3.0);
+            assert!(st.minimap_visible(false), "tre volte più vicino ({w}×{h})");
+            // Tra le due soglie resta com'era.
+            st.zoom_at(cx, cy, st.view_fraction() / 0.5);
+            assert!((st.view_fraction() - 0.5).abs() < 1e-9);
+            assert!(st.minimap_visible(true) && !st.minimap_visible(false));
+            st.fit_home();
+            assert!(!st.minimap_visible(true), "di nuovo alla vista iniziale");
+        }
+    }
+
+    #[test]
+    fn center_on_stays_in_the_region() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        st.center_on(500.0, -200.0);
+        assert_eq!((st.cam.cx, st.cam.cy), (500.0, -200.0));
+        st.center_on(1e6, -1e6);
+        assert_eq!((st.cam.cx, st.cam.cy), (2000.0, -1000.0), "dentro il riquadro della regione");
     }
 
     #[test]

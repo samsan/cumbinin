@@ -122,6 +122,29 @@ homepage = "https://esa-worldcover.org/"
 optional = true
 
 [[source]]
+id = "istat_confini"
+name = "ISTAT – Confini amministrativi generalizzati 2025 (regioni: il confine con il Veneto e quello dell'Italia attorno all'area)"
+kind = "http"
+urls = ["https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2025/Limiti01012025_g.zip"]
+files = ["limiti_generalizzati.zip"]
+license = "CC BY 4.0"
+attribution = "ISTAT"
+cadence = "annuale"
+homepage = "https://www.istat.it/notizia/confini-delle-unita-amministrative-a-fini-statistici-al-1-gennaio-2018-2/"
+optional = true
+
+[[source]]
+id = "natural_earth"
+name = "Natural Earth – Stati del mondo 1:10 milioni (Austria, Slovenia: confini e nomi attorno all'area)"
+kind = "http"
+urls = ["https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries.zip"]
+license = "Pubblico dominio"
+attribution = "Natural Earth"
+cadence = "statico"
+homepage = "https://www.naturalearthdata.com/"
+optional = true
+
+[[source]]
 id = "omi_mirror"
 name = "OMI – quotazioni 2016/1–2018/2 e perimetri FVG 2018/2 (file originali, mirror ondata)"
 kind = "http"

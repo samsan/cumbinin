@@ -46,20 +46,25 @@ pub struct ComuneInfo {
 
 /// Contenuto della prima voce dello ZIP il cui nome termina con `suffix`.
 fn read_zip_entry(zip_path: &Path, suffix: &str) -> Result<Vec<u8>> {
+    read_zip_entry_by(zip_path, suffix, |n| n.ends_with(suffix))
+}
+
+/// Contenuto della prima voce dello ZIP il cui percorso soddisfa `pick` (`what` per l'errore).
+fn read_zip_entry_by(zip_path: &Path, what: &str, pick: impl Fn(&str) -> bool) -> Result<Vec<u8>> {
     let f = File::open(zip_path).with_context(|| format!("{} mancante: esegui prima `cumbinin-data fetch`", zip_path.display()))?;
     let mut zip = zip::ZipArchive::new(f)?;
     for i in 0..zip.len() {
         let mut e = zip.by_index(i)?;
-        if e.name().ends_with(suffix) {
+        if pick(e.name()) {
             let mut buf = Vec::new();
             e.read_to_end(&mut buf)?;
             return Ok(buf);
         }
     }
-    bail!("{suffix} non trovato in {}", zip_path.display())
+    bail!("{what} non trovato in {}", zip_path.display())
 }
 
-fn num(rec: &Record, field: &str) -> f64 {
+pub fn num(rec: &Record, field: &str) -> f64 {
     match rec.get(field) {
         Some(FieldValue::Numeric(Some(v))) => *v,
         Some(FieldValue::Float(Some(v))) => *v as f64,
@@ -72,32 +77,47 @@ fn num(rec: &Record, field: &str) -> f64 {
 
 /// Legge dallo ZIP lo shapefile `*_WGS84` delle sezioni (UTM 32N) e lo riproietta nel sistema di lavoro.
 fn read_polygons(zip: &Path, mut keep: impl FnMut(&Record) -> bool) -> Result<Vec<(Poly, Record)>> {
-    let shp = ShapeReader::new(Cursor::new(read_zip_entry(zip, "_WGS84.shp")?))?;
-    let dbf = shapefile::dbase::Reader::new(Cursor::new(read_zip_entry(zip, "_WGS84.dbf")?))?;
+    read_shapefile(zip, |n| n.ends_with("_WGS84"), utm32_to_work, |r, _| keep(r))
+}
+
+/// Poligoni di uno shapefile dentro uno ZIP: `stem` riconosce il percorso della voce senza
+/// estensione (`.shp` e `.dbf`), `to_work` porta le coordinate del file nel sistema di lavoro.
+/// `keep` vede attributi e riquadro nelle coordinate del file, prima della proiezione.
+pub fn read_shapefile(
+    zip: &Path,
+    stem: impl Fn(&str) -> bool,
+    to_work: impl Fn(f64, f64) -> (f64, f64),
+    mut keep: impl FnMut(&Record, [f64; 4]) -> bool,
+) -> Result<Vec<(Poly, Record)>> {
+    let entry = |ext: &str| read_zip_entry_by(zip, ext, |n| n.strip_suffix(ext).is_some_and(&stem));
+    let shp = ShapeReader::new(Cursor::new(entry(".shp")?))?;
+    let dbf = shapefile::dbase::Reader::new(Cursor::new(entry(".dbf")?))?;
     let mut reader = shapefile::Reader::new(shp, dbf);
     let mut out = Vec::new();
     for item in reader.iter_shapes_and_records() {
         let (shape, rec) = item?;
-        if !keep(&rec) {
-            continue;
-        }
-        let rings: Vec<Vec<[f64; 2]>> = match shape {
-            Shape::Polygon(p) => p
-                .rings()
-                .iter()
-                .map(|r| {
-                    r.points()
-                        .iter()
-                        .map(|pt| {
-                            let (x, y) = utm32_to_work(pt.x, pt.y);
-                            [x, y]
-                        })
-                        .collect()
-                })
-                .collect(),
+        let p = match shape {
+            Shape::Polygon(p) => p,
             Shape::NullShape => continue,
             other => bail!("geometria inattesa in {}: {}", zip.display(), other.shapetype()),
         };
+        let b = p.bbox();
+        if !keep(&rec, [b.min.x, b.min.y, b.max.x, b.max.y]) {
+            continue;
+        }
+        let rings = p
+            .rings()
+            .iter()
+            .map(|r| {
+                r.points()
+                    .iter()
+                    .map(|pt| {
+                        let (x, y) = to_work(pt.x, pt.y);
+                        [x, y]
+                    })
+                    .collect()
+            })
+            .collect();
         if let Some(poly) = Poly::new(rings) {
             out.push((poly, rec));
         }

@@ -72,6 +72,16 @@
         "fetched_at": "2026-11-28T13:16:56Z"
       }
     },
+    "istat_confini": {
+      "limiti_generalizzati.zip": {
+        "url": "https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2025/Limiti01012025_g.zip",
+        "etag": "\"680a8c5d-9eda18\"",
+        "last_modified": "Thu, 24 Apr 2025 19:09:17 GMT",
+        "sha256": "d3bbf80b316a801405f6b2f6b0cb6f27daf10b070e83f99e6545acca878eca39",
+        "bytes": 10410520,
+        "fetched_at": "2026-12-01T08:40:59Z"
+      }
+    },
     "istat_sezioni_2011": {
       "R06_11_WGS84.zip": {
         "url": "https://www.istat.it/storage/cartografia/basi_territoriali/WGS_84_UTM/2011/R06_11_WGS84.zip",
@@ -100,6 +110,16 @@
         "sha256": "c62af5f6cddf59623e59a4cc44b8df7e39e3f729cc19b2d720c2596886af9bcd",
         "bytes": 52442848,
         "fetched_at": "2026-11-28T13:16:55Z"
+      }
+    },
+    "natural_earth": {
+      "ne_10m_admin_0_countries.zip": {
+        "url": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries.zip",
+        "etag": "\"0bc33f3e6f9ab457917430e57f6122a9\"",
+        "last_modified": "Fri, 13 May 2022 05:20:49 GMT",
+        "sha256": "ce1ac7036499a0edd641fbc093cd209a98f96a49d2eca8480aaacad35138a7f6",
+        "bytes": 4930492,
+        "fetched_at": "2026-12-01T08:41:01Z"
       }
     },
     "omi_mirror": {
