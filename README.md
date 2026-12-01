@@ -2,6 +2,8 @@
 
 *Ispirato a un [post di Andrej Karpathy](https://x.com/karpathy/status/2125779541952246039).*
 
+Un'applicazione implementata con Opus 5.5.
+
 Cerchi casa da comprare / affittare? Mappa del mercato della casa in Friuli Venezia Giulia.
 
 Per ogni area:
