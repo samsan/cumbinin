@@ -13,6 +13,7 @@ use web_sys::{
 
 use crate::fmt::{self, esc};
 use crate::i18n::{fill, Lang};
+use crate::minimap::Minimap;
 use crate::render;
 use crate::state::{Lens, SearchHit, State};
 use crate::theme::Theme;
@@ -25,6 +26,7 @@ struct App {
     fx_canvas: HtmlCanvasElement,
     fx: CanvasRenderingContext2d,
     renderer: render::Renderer,
+    mini: Minimap,
     dpr: f64,
     /// Puntatori premuti: (id, posizione).
     pointers: Vec<(i32, (f64, f64))>,
@@ -177,6 +179,8 @@ fn frame(_t: f64) {
         }
         let settling = a.renderer.draw(&a.ctx, &a.fx, &a.st, a.dpr, t);
         sync_panel(a);
+        // Dopo il pannello: sul telefono, aperto, nasconde la minimappa (e ne azzera le dimensioni).
+        a.mini.draw(&a.st, a.dpr);
         animating || settling
     })
     .unwrap_or(false);
@@ -240,6 +244,7 @@ async fn boot() -> Result<(), JsValue> {
 
 
     let renderer = render::Renderer::new()?;
+    let mini = Minimap::new(el("minimap"), el("minicanvas").dyn_into()?, st.ds.bbox)?;
     APP.with(|a| {
         *a.borrow_mut() = Some(App {
             st,
@@ -248,6 +253,7 @@ async fn boot() -> Result<(), JsValue> {
             fx_canvas,
             fx,
             renderer,
+            mini,
             dpr: 1.0,
             pointers: Vec::new(),
             drag: None,
@@ -408,6 +414,7 @@ fn apply_lang(a: &mut App) {
     set_label("zout", &format!("{} (−)", t.zoom_out));
     set_label("zhome", &format!("{} (0)", t.zoom_home));
     set_label("legbtn", t.legend);
+    set_label("minicanvas", t.minimap);
     set_text("t-disclaimer", t.disclaimer);
     set_text("t-data", t.data);
     let _ = el("info").set_attribute("aria-label", t.info);
@@ -921,6 +928,27 @@ fn attach_events() {
             request_frame();
         }
     });
+
+    // Minimappa: un tocco fa volare la vista lì, trascinando la si sposta (vedi `Minimap::press`).
+    let mini: EventTarget = el("minimap").into();
+    on::<PointerEvent>(&mini, "pointerdown", |e| {
+        let t = now();
+        let pressed = with_app(|a| a.mini.press(&mut a.st, e.pointer_id(), e.client_x() as f64, e.client_y() as f64, t));
+        if pressed == Some(true) {
+            e.prevent_default();
+            request_frame();
+        }
+    });
+    on::<PointerEvent>(&mini, "pointermove", |e| {
+        if with_app(|a| a.mini.drag(&mut a.st, e.pointer_id(), e.client_x() as f64, e.client_y() as f64)) == Some(true) {
+            request_frame();
+        }
+    });
+    for ev in ["pointerup", "pointercancel"] {
+        on::<PointerEvent>(&mini, ev, |e| {
+            with_app(|a| a.mini.release(e.pointer_id()));
+        });
+    }
 
     on::<WheelEvent>(&canvas, "wheel", |e| {
         e.prevent_default();

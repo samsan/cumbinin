@@ -370,6 +370,26 @@ button, select, input { font: inherit; color: inherit; }
 .zoom { position: fixed; right: 16px; bottom: calc(var(--foot-h) + 16px); display: flex; flex-direction: column; gap: 6px; z-index: 7; }
 #panel.open ~ .zoom { right: calc(min(380px, 100vw - 32px) + 28px); }
 
+/* Minimappa, nell'angolo in basso a destra accanto alla colonna dello zoom (34 px + 10 di spazio),
+   allineata in basso con lei: compare zoomando molto (classe "on", vedi MINIMAP_SHOW in state.rs)
+   e i pulsanti non si spostano mai, così un clic su "+" non finisce sulla minimappa. L'altezza del
+   canvas segue le proporzioni della regione (aspect-ratio dall'app). */
+.minimap {
+  position: fixed; right: calc(16px + 34px + 10px); bottom: calc(var(--foot-h) + 16px);
+  width: 200px; padding: 5px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); z-index: 7;
+  touch-action: none; cursor: pointer; user-select: none;
+  opacity: 0; visibility: hidden; transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
+}
+.minimap.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.2s ease, transform 0.2s ease; }
+.minimap.grabbing { cursor: grabbing; }
+.minimap canvas { display: block; width: 100%; height: auto; }
+#panel.open ~ .minimap { right: calc(min(380px, 100vw - 32px) + 28px + 34px + 10px); }
+/* Telefono in orizzontale (o finestra bassa): tra barra e piè di pagina non c'è posto. */
+@media (max-height: 560px) { .minimap { display: none; } }
+
 /* Barra in basso: linea del tempo e crediti, con il filetto della barra in alto, capovolto. */
 #foot {
   position: fixed; left: 0; right: 0; bottom: 0;
@@ -470,6 +490,13 @@ kbd {
   }
   #panel.open { transform: none; }
   #panel.open ~ .zoom { display: none; }
+  /* Sul telefono più piccola; col pannello aperto sparisce come lo zoom. */
+  .minimap { width: 120px; padding: 4px; }
+  #panel.open ~ .minimap { display: none; }
+}
+/* Telefoni stretti: la legenda aperta arriverebbe sotto la minimappa, che intanto sparisce. */
+@media (max-width: 470px) {
+  .legendbox:has(.legbtn[aria-expanded="true"]) ~ .minimap { display: none; }
   .legendbox { bottom: calc(var(--foot-h) + 8px); }
   .legend { width: min(260px, calc(100vw - 90px)); }
 }

@@ -171,6 +171,11 @@ pub const SALES_MAX: f32 = 0.04;
 pub const STALE_SEMESTERS: usize = 4;
 /// Zoom massimo, in pixel per metro.
 pub const MAX_SCALE: f64 = 0.8;
+/// Minimappa: compare quando la vista mostra meno di questa parte della regione sul lato più
+/// tagliato, cioè circa 2,5 volte più vicino della vista iniziale, su ogni schermo; sparisce sopra
+/// `MINIMAP_HIDE`. Lo scarto tra le due soglie evita che lampeggi sul confine.
+pub const MINIMAP_SHOW: f64 = 0.45;
+pub const MINIMAP_HIDE: f64 = 0.55;
 /// Quanto la nebbia attorno all'area sfuma il terreno verso il mare, per distanza.
 const FOG_MIX: [f32; 3] = [0.45, 0.62, 0.78];
 const PRICE_BUCKETS: usize = 64;
@@ -352,6 +357,27 @@ impl State {
         self.cam.cx -= dx / self.cam.scale;
         self.cam.cy += dy / self.cam.scale;
         self.clamp_center();
+    }
+
+    /// Centra la vista in (`x`, `y`) senza cambiare lo zoom (trascinando sulla minimappa).
+    pub fn center_on(&mut self, x: f64, y: f64) {
+        self.anim = None;
+        self.cam.cx = x;
+        self.cam.cy = y;
+        self.clamp_center();
+    }
+
+    /// Quanta parte della regione sta nella vista, sul lato più tagliato: circa 1 nella vista
+    /// iniziale (che la adatta a uno dei due lati), 0,1 quando su quel lato se ne vede un decimo.
+    /// Sull'altro lato lo schermo può avere spazio vuoto (largo sul computer, alto sul telefono).
+    pub fn view_fraction(&self) -> f64 {
+        let (b, v) = (self.ds.bbox, self.cam.view_bbox(0.0));
+        ((v[2] - v[0]) / (b[2] - b[0]).max(1.0)).min((v[3] - v[1]) / (b[3] - b[1]).max(1.0))
+    }
+
+    /// Se mostrare la minimappa, sapendo se era già mostrata (vedi `MINIMAP_SHOW`).
+    pub fn minimap_visible(&self, was: bool) -> bool {
+        self.view_fraction() < if was { MINIMAP_HIDE } else { MINIMAP_SHOW }
     }
 
     fn clamp_center(&mut self) {
@@ -1222,6 +1248,36 @@ mod tests {
         assert_eq!(st.neighbour_names, ["AUSTRIA", "SLOVENIA", "Mare Adriatico"]);
         st.set_lang(Lang::Fur);
         assert_eq!(st.neighbour_names, ["AUSTRIE", "SLOVENIE", "Mâr Adriatic"]);
+    }
+
+    #[test]
+    fn minimap_after_zooming_in() {
+        for (w, h) in [(1400.0, 900.0), (390.0, 600.0)] {
+            // Grande come il FVG: il riquadro di prova (3 km) arriva allo zoom massimo prima.
+            let mut ds = tiny_dataset();
+            ds.bbox = [0.0, 0.0, 150_000.0, 120_000.0];
+            let mut st = State::new(ds, w, h);
+            st.fit_home();
+            assert!(!st.minimap_visible(false), "vista iniziale: la regione è tutta in vista");
+            let (cx, cy) = (st.cam.w / 2.0, st.cam.h / 2.0);
+            st.zoom_at(cx, cy, 3.0);
+            assert!(st.minimap_visible(false), "tre volte più vicino ({w}×{h})");
+            // Tra le due soglie resta com'era.
+            st.zoom_at(cx, cy, st.view_fraction() / 0.5);
+            assert!((st.view_fraction() - 0.5).abs() < 1e-9);
+            assert!(st.minimap_visible(true) && !st.minimap_visible(false));
+            st.fit_home();
+            assert!(!st.minimap_visible(true), "di nuovo alla vista iniziale");
+        }
+    }
+
+    #[test]
+    fn center_on_stays_in_the_region() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        st.center_on(500.0, -200.0);
+        assert_eq!((st.cam.cx, st.cam.cy), (500.0, -200.0));
+        st.center_on(1e6, -1e6);
+        assert_eq!((st.cam.cx, st.cam.cy), (2000.0, -1000.0), "dentro il riquadro della regione");
     }
 
     #[test]

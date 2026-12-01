@@ -683,7 +683,7 @@ impl Renderer {
 /// Aggiunge al path il lato `e` dell'esagono centrato in (`sx`, `sy`) con vertici `c`: `inset`
 /// lo sposta verso il centro (frazione del raggio), `trim` lo accorcia ai due estremi
 /// (frazione della lunghezza).
-fn edge_to(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6], e: u8, inset: f64, trim: f64) {
+pub(crate) fn edge_to(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6], e: u8, inset: f64, trim: f64) {
     let k = 1.0 - inset;
     let (a, b) = (c[e as usize], c[(e as usize + 1) % 6]);
     let (a, b) = ((a.0 + (b.0 - a.0) * trim, a.1 + (b.1 - a.1) * trim), (b.0 + (a.0 - b.0) * trim, b.1 + (a.1 - b.1) * trim));
@@ -706,7 +706,7 @@ fn covers(p: &(f64, f64, f64, f64), cam: &Camera) -> bool {
 }
 
 /// Vertici dell'esagono di raggio `k` px, relativi al centro, in coordinate schermo.
-fn corners(k: f64) -> [(f64, f64); 6] {
+pub(crate) fn corners(k: f64) -> [(f64, f64); 6] {
     CORNER_UNIT.map(|(dx, dy)| (dx * k, -dy * k))
 }
 
@@ -740,7 +740,7 @@ fn text_w(ctx: &Ctx, s: &str) -> f64 {
 }
 
 /// Sotto-percorso esagonale (il `fill()` chiude da sé i sotto-percorsi).
-fn hex_path(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6]) {
+pub(crate) fn hex_path(ctx: &Ctx, sx: f64, sy: f64, c: &[(f64, f64); 6]) {
     ctx.move_to(sx + c[0].0, sy + c[0].1);
     for p in &c[1..] {
         ctx.line_to(sx + p.0, sy + p.1);

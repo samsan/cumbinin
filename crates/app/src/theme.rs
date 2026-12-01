@@ -60,6 +60,8 @@ pub struct MapStyle {
     /// Inchiostro dei nomi di terre e mare, e loro alone.
     pub realm_ink: (&'static str, &'static str),
     pub realm_halo: &'static str,
+    /// Minimappa (il riquadro della vista ha i colori del mirino, `crosshair`).
+    pub minimap: MiniStyle,
     pub banner_shadow: &'static str,
     pub banner_bg: &'static str,
     pub banner_ink: &'static str,
@@ -75,6 +77,15 @@ pub struct MapStyle {
     pub select: (&'static str, &'static str, &'static str),
     /// Mirino: (colore, spessore), dal sotto al sopra.
     pub crosshair: [(&'static str, f64); 2],
+}
+
+/// Colori della minimappa: sagoma, contorno, capoluoghi e velo del riquadro della vista.
+#[derive(Clone, Copy)]
+pub struct MiniStyle {
+    pub land: &'static str,
+    pub edge: &'static str,
+    pub city: &'static str,
+    pub fill: &'static str,
 }
 
 pub const CIV: MapStyle = MapStyle {
@@ -100,6 +111,7 @@ pub const CIV: MapStyle = MapStyle {
     ],
     realm_ink: ("rgba(236,224,196,0.82)", "rgba(170,215,235,0.8)"),
     realm_halo: "rgba(6,9,14,0.75)",
+    minimap: MiniStyle { land: "rgba(150,205,240,0.22)", edge: "rgba(150,205,240,0.7)", city: "#efe6cf", fill: "rgba(255,211,92,0.18)" },
     banner_shadow: "rgba(0,0,0,0.4)",
     banner_bg: "rgba(13,19,28,0.92)",
     banner_ink: "#f4ead0",
@@ -137,6 +149,7 @@ pub const ANTICA: MapStyle = MapStyle {
     ],
     realm_ink: ("rgba(58,38,20,0.82)", "rgba(46,84,96,0.9)"),
     realm_halo: "rgba(244,234,208,0.75)",
+    minimap: MiniStyle { land: "rgba(140,104,60,0.25)", edge: "rgba(58,38,20,0.75)", city: "#3a2716", fill: "rgba(140,28,19,0.12)" },
     banner_shadow: "rgba(58,38,20,0.35)",
     banner_bg: "rgba(246,237,212,0.95)",
     banner_ink: "#3a2716",
