@@ -53,6 +53,8 @@ fn check(ds: &Dataset, s: &BuildSummary) -> (Vec<String>, Vec<String>) {
     let mut bad = Vec::new();
     for z in &ds.zones {
         for (ti, series) in z.quotes.iter().enumerate() {
+            // Un posto auto scoperto può valere meno di 100 €/m² (in FVG fino a 80).
+            let ok = if ds.tipologie[ti].is_parking() { 50.0..=8000.0 } else { 100.0..=8000.0 };
             for (si, q) in series.iter().enumerate() {
                 let Some(q) = q else { continue };
                 let label = || {
@@ -67,7 +69,7 @@ fn check(ds: &Dataset, s: &BuildSummary) -> (Vec<String>, Vec<String>) {
                 if q.cmin > q.cmax {
                     bad.push(format!("{}: min {} > max {}", label(), q.cmin, q.cmax));
                 }
-                if !(100.0..=8000.0).contains(&q.cmin) || !(100.0..=8000.0).contains(&q.cmax) {
+                if !ok.contains(&q.cmin) || !ok.contains(&q.cmax) {
                     bad.push(format!("{}: {}–{} €/m² fuori intervallo plausibile", label(), q.cmin, q.cmax));
                 }
             }

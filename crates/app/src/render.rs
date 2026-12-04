@@ -25,7 +25,7 @@ use crate::state::{Camera, Lens, State};
 use crate::theme::MapStyle;
 
 const BANNER_H: f64 = 20.0;
-/// Raggio a schermo (px) da cui, con la lente prezzo, ogni esagono abitato mostra il suo €/m².
+/// Raggio a schermo (px) da cui ogni esagono abitato mostra il numero della lente (€/m², %, m²…).
 const CELL_VALUE_R: f64 = 22.0;
 /// Nomi delle terre attorno all'area: passo e passi massimi con cui il nome si allontana
 /// dall'area, e distanza minima (px) tra due nomi uguali.
@@ -396,9 +396,9 @@ impl Renderer {
         draw_glyphs(ctx, sty, &fog_glyphs, r);
         ctx.set_global_alpha(1.0);
 
-        // Confini tra zone OMI con la lente prezzo: un trattino al centro di ogni lato
+        // Confini tra zone OMI con le lenti dei dati OMI: un trattino al centro di ogni lato
         // (`setLineDash` costerebbe molto di più).
-        if st.lens == Lens::Price && r >= 9.0 {
+        if st.lens.uses_tip() && r >= 9.0 {
             ctx.begin_path();
             edges_path(zone_edges, 0.0, 0.22);
             ctx.set_stroke_style_str(sty.zone_edge);
@@ -469,10 +469,10 @@ impl Renderer {
 
         let placed = self.labels(ctx, st, &cam, l, r);
 
-        // Da vicino, con la lente prezzo il €/m² e con quella dei volumi la quota di compravendite
-        // del comune su ogni esagono abitato, scuro sui colori chiari e chiaro su quelli scuri;
-        // salta gli esagoni dove coprirebbe banner e nomi.
-        if matches!(st.lens, Lens::Price | Lens::Sales) && r >= CELL_VALUE_R {
+        // Da vicino, il numero della lente (€/m², rendimento, m² del budget, quota di compravendite
+        // del comune) su ogni esagono abitato, scuro sui colori chiari e chiaro su quelli scuri;
+        // salta gli esagoni dove coprirebbe banner e nomi. Le lenti del censimento non ne hanno.
+        if !matches!(st.lens, Lens::Age | Lens::Recent) && r >= CELL_VALUE_R {
             let fs = (r * 0.4).clamp(10.0, 16.0);
             ctx.set_font(&format!("700 {fs:.0}px {}", sty.number_family));
             ctx.set_text_align("center");

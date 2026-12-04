@@ -37,6 +37,10 @@ pub struct Palette {
     pub recent: &'static [Rgb],
     /// Compravendite ogni 100 abitazioni: da poche a molte.
     pub sales: &'static [Rgb],
+    /// Rendimento lordo dell'affitto: da basso ad alto. Una sola tinta.
+    pub rent_yield: &'static [Rgb],
+    /// m² che il budget compra o affitta, per classe di superficie: da pochi a molti. Una sola tinta.
+    pub budget: [Rgb; 5],
     /// Terreno sotto la nebbia, nell'ordine di [`crate::model::Relief`]: pianura, collina,
     /// montagna, alta montagna, acqua. Grigi (l'acqua grigio ardesia): sulla mappa il colore
     /// è riservato ai dati, il terreno si riconosce dall'ombreggiatura e dai simboli.
@@ -80,6 +84,10 @@ pub const STANDARD: Palette = Palette {
     recent: &[Rgb::hex(0x3b4d7a), Rgb::hex(0x3f7f8f), Rgb::hex(0x5fae6e), Rgb::hex(0xa8d65a), Rgb::hex(0xf2f07a)],
     // Dal viola spento (poche) all'oro (molte).
     sales: &[Rgb::hex(0x3d2c66), Rgb::hex(0x7b3f86), Rgb::hex(0xc0517a), Rgb::hex(0xec7f58), Rgb::hex(0xf6c56f)],
+    // Dal blu notte (basso) al celeste ghiaccio (alto).
+    rent_yield: &[Rgb::hex(0x14284d), Rgb::hex(0x2a5596), Rgb::hex(0x4a8ccc), Rgb::hex(0x86bce8), Rgb::hex(0xcfe8fb)],
+    // Dal verde bosco (pochi m²) al verde chiaro (molti).
+    budget: [Rgb::hex(0x132a1b), Rgb::hex(0x2b6239), Rgb::hex(0x4f9a4f), Rgb::hex(0x93c96a), Rgb::hex(0xdcf2a6)],
     terrain: TERRAIN,
     nodata: NODATA,
     backdrop: OCEAN,
@@ -107,6 +115,8 @@ pub const COLORBLIND: Palette = Palette {
     ],
     recent: &VIRIDIS,
     sales: &VIRIDIS,
+    rent_yield: &VIRIDIS,
+    budget: VIRIDIS,
     terrain: [TERRAIN[0], TERRAIN[1], TERRAIN[2], TERRAIN[3], Rgb::hex(0x1c2630)],
     nodata: NODATA,
     backdrop: OCEAN,
@@ -183,6 +193,10 @@ pub const ANTICA: Palette = Palette {
     recent: &[Rgb::hex(0xc4b987), Rgb::hex(0x9daa64), Rgb::hex(0x6c9450), Rgb::hex(0x3f7748), Rgb::hex(0x1f5640)],
     // Inchiostro violetto, dal rosato (poche) al violetto scuro (molte).
     sales: &[Rgb::hex(0xcfb3a6), Rgb::hex(0xb98f98), Rgb::hex(0x956a87), Rgb::hex(0x6f4670), Rgb::hex(0x4a2a56)],
+    // Inchiostro blu di Prussia, dal grigio azzurro (basso) al blu scuro (alto).
+    rent_yield: &[Rgb::hex(0x889eae), Rgb::hex(0x68879e), Rgb::hex(0x4a6d8c), Rgb::hex(0x2e5277), Rgb::hex(0x163759)],
+    // Inchiostro verde, dal salvia (pochi m²) al verde scuro (molti).
+    budget: [Rgb::hex(0x8ca275), Rgb::hex(0x6d8c5b), Rgb::hex(0x4e7546), Rgb::hex(0x335c35), Rgb::hex(0x1b4224)],
     terrain: ANTICA_TERRAIN,
     nodata: Rgb::hex(0x8f949c),
     backdrop: Rgb::hex(0xcdb78a),
@@ -204,12 +218,14 @@ const CIVIDIS: [Rgb; 9] = [
     Rgb::hex(0xd6c24f),
 ];
 
-/// Per daltonici sulla pergamena: prezzo, quota recente e compravendite dalla paglia (poco) all'ardesia (molto).
+/// Per daltonici sulla pergamena: le rampe vanno dalla paglia (poco) all'ardesia (molto).
 pub const ANTICA_CB: Palette = Palette {
     price: &[CIVIDIS[8], CIVIDIS[7], CIVIDIS[5], CIVIDIS[4], CIVIDIS[3], CIVIDIS[1], CIVIDIS[0]],
     age: CIVIDIS,
     recent: &[CIVIDIS[8], CIVIDIS[6], CIVIDIS[4], CIVIDIS[2], CIVIDIS[0]],
     sales: &[CIVIDIS[8], CIVIDIS[6], CIVIDIS[4], CIVIDIS[2], CIVIDIS[0]],
+    rent_yield: &[CIVIDIS[8], CIVIDIS[6], CIVIDIS[4], CIVIDIS[2], CIVIDIS[0]],
+    budget: [CIVIDIS[8], CIVIDIS[6], CIVIDIS[4], CIVIDIS[2], CIVIDIS[0]],
     terrain: ANTICA_TERRAIN,
     nodata: Rgb::hex(0x8f949c),
     backdrop: Rgb::hex(0xcdb78a),

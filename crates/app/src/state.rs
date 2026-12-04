@@ -2,11 +2,11 @@
 //! camera, livello di dettaglio, lenti, colori, lingua, ricerca.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
 use cumbinin_core::color::*;
-use cumbinin_core::hex::{Hex, Layout};
+use cumbinin_core::hex::{Hex, HexMap, Layout};
 use cumbinin_core::model::*;
 
 use crate::fmt;
@@ -16,6 +16,10 @@ use crate::theme::{MapStyle, Theme};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lens {
     Price,
+    /// Quanti m² compra o affitta il budget scelto.
+    Budget,
+    /// Rendimento lordo dell'affitto: canone annuo ÷ prezzo.
+    Yield,
     Age,
     Recent,
     /// Volumi di compravendita: compravendite ogni 100 abitazioni, per comune e anno.
@@ -23,21 +27,26 @@ pub enum Lens {
 }
 
 impl Lens {
-    pub const ALL: [Lens; 4] = [Lens::Price, Lens::Age, Lens::Recent, Lens::Sales];
+    /// Nell'ordine dei pulsanti e dei tasti 1–6: prima le lenti di compra / affitta.
+    pub const ALL: [Lens; 6] = [Lens::Price, Lens::Budget, Lens::Yield, Lens::Age, Lens::Recent, Lens::Sales];
 
     /// Nome nei link (`#lente=age`) e negli attributi `data-lens`.
     pub fn code(self) -> &'static str {
-        ["price", "age", "recent", "sales"][self as usize]
+        ["price", "budget", "yield", "age", "recent", "sales"][self as usize]
     }
 
     pub fn from_code(s: &str) -> Option<Lens> {
         Lens::ALL.into_iter().find(|l| l.code() == s)
     }
 
-    /// Dati OMI: la lente dipende da compra / affitta e dalla tipologia. Le lenti del
-    /// censimento no, e con loro quei comandi sono disattivati.
-    pub fn by_market(self) -> bool {
-        self == Lens::Price
+    /// Lenti dei dati OMI: seguono la tipologia e i semestri. Con le altre il menu è disattivato.
+    pub fn uses_tip(self) -> bool {
+        matches!(self, Lens::Price | Lens::Yield | Lens::Budget)
+    }
+
+    /// Seguono anche compra / affitta; il rendimento usa entrambi i mercati.
+    pub fn uses_market(self) -> bool {
+        matches!(self, Lens::Price | Lens::Budget)
     }
 }
 
@@ -80,7 +89,7 @@ pub struct Anim {
 
 pub struct LevelIdx {
     pub layout: Layout,
-    pub map: HashMap<Hex, u32>,
+    pub map: HexMap<u32>,
     /// Lati di confine comunale (cella, lato).
     pub borders: Vec<(u32, u8)>,
     /// Lati tra zone OMI dominanti diverse.
@@ -88,7 +97,7 @@ pub struct LevelIdx {
     /// Lati sul bordo esterno dell'area.
     pub outer: Vec<(u32, u8)>,
     /// Celle di nebbia per esagono.
-    pub fog_map: HashMap<Hex, u32>,
+    pub fog_map: HexMap<u32>,
     /// Confini delle terre attorno all'area (Stati e regioni; il mare non ne ha), come
     /// (cella di nebbia, lato): verso l'area, e tra due terre (una volta sola per lato).
     pub frontiers: Vec<(u32, u8)>,
@@ -137,6 +146,12 @@ pub struct State {
     pub selected: Option<(f64, f64)>,
     /// Pannello dei dettagli della cella selezionata aperto.
     pub panel: bool,
+    /// Sorpresa (vedi [`State::egg_check`]): punto scelto e cella mostrata per lui, sillabe
+    /// trovate prima di questa scelta e con lei.
+    egg_seen: Option<(f64, f64)>,
+    egg_cell: Option<(usize, u32)>,
+    egg_base: usize,
+    egg_step: usize,
     pub comune_color: Vec<Rgb>,
     /// Colore di ogni comune come indice in `Palette::civ`: vicini con indici diversi.
     civ_idx: Vec<u8>,
@@ -154,6 +169,10 @@ pub struct State {
     pub comune_value: Vec<Option<f32>>,
     /// Dominio log(valore) per mercato e tipologia: (p3, p97).
     price_dom: [Vec<(f32, f32)>; 2],
+    /// Dominio del rendimento per tipologia: (p3, p97).
+    yield_dom: Vec<(f32, f32)>,
+    /// Budget per mercato: € per comprare, € al mese per affittare.
+    pub budget: [f32; 2],
     pub anim: Option<Anim>,
     pub min_scale: f64,
     search: Vec<SearchEntry>,
@@ -164,6 +183,15 @@ pub struct State {
 }
 
 pub const RECENT_MAX: f32 = 0.30;
+/// Sillabe della sorpresa, nell'ordine (vedi [`State::egg_check`]).
+const EGG: [&str; 3] = ["mi", "st", "er"];
+/// Confini (m²) delle classi di superficie della lente budget: le stesse dei volumi di
+/// compravendita OMI (fino a 50, 50–85, 85–115, 115–145, oltre 145 m²).
+pub const AREA_CLASSES: [f32; 4] = [50.0, 85.0, 115.0, 145.0];
+/// Budget iniziale: € per comprare, € al mese per affittare.
+pub const DEFAULT_BUDGET: [f32; 2] = [100_000.0, 500.0];
+/// Passo dei pulsanti − e + accanto al cursore del budget.
+pub const BUDGET_STEP: [f32; 2] = [10_000.0, 50.0];
 /// Compravendite in un anno rispetto alle abitazioni: fondo scala, uguale per tutti gli anni
 /// (in FVG 2016–2025 la mediana dei comuni va dall'1 al 2%, il massimo è 4,4%).
 pub const SALES_MAX: f32 = 0.04;
@@ -217,6 +245,10 @@ impl State {
             hover: None,
             selected: None,
             panel: false,
+            egg_seen: None,
+            egg_cell: None,
+            egg_base: 0,
+            egg_step: 0,
             comune_color: Vec::new(),
             civ_idx: color_comuni(&ds, idx.last()),
             comune_upper: Vec::new(),
@@ -227,6 +259,8 @@ impl State {
             color_gen: 0,
             comune_value: Vec::new(),
             price_dom: Market::ALL.map(|m| (0..ds.tipologie.len()).map(|t| price_domain(&ds, m, t)).collect()),
+            yield_dom: (0..ds.tipologie.len()).map(|t| yield_domain(&ds, t)).collect(),
+            budget: DEFAULT_BUDGET,
             anim: None,
             min_scale: 0.002,
             search: Vec::new(),
@@ -456,6 +490,38 @@ impl State {
         }
     }
 
+    /// Sorpresa: esagoni scelti uno dopo l'altro con i nomi che iniziano, in quest'ordine, per
+    /// "mi", "st" ed "er" (mi-st-er). Va chiamata a ogni frame: `true` quando la terza completa
+    /// la parola. Conta il nome nel titolo del pannello, nella lingua corrente o quello ufficiale.
+    /// Per lo stesso punto scelto la cella mostrata cambia con lo zoom (dopo una ricerca la
+    /// camera vola dentro passando per i livelli più radi): ogni volta si rifà il conto da
+    /// prima della scelta, così vale il titolo che si vede.
+    pub fn egg_check(&mut self) -> bool {
+        let sel = self.selected.filter(|_| self.panel);
+        if sel != self.egg_seen {
+            (self.egg_seen, self.egg_cell, self.egg_base) = (sel, None, self.egg_step);
+        }
+        let cell = sel.and(self.selected_cell());
+        if cell == self.egg_cell {
+            return false;
+        }
+        self.egg_cell = cell;
+        let Some((l, i)) = cell else { return false };
+        let c = self.cell(l, i);
+        let names = match c.place {
+            Some(p) => [self.place_name(p as usize), &self.ds.places[p as usize].name],
+            None => [self.comune_name(c.comune as usize), &self.ds.comuni[c.comune as usize].name],
+        };
+        let starts = |k: usize| names.iter().any(|n| n.to_lowercase().starts_with(EGG[k]));
+        self.egg_step = if starts(self.egg_base) { self.egg_base + 1 } else { usize::from(starts(0)) };
+        if self.egg_step < EGG.len() {
+            return false;
+        }
+        // Fatta: si riparte da zero, anche se lo zoom mostra un'altra cella per lo stesso punto.
+        (self.egg_base, self.egg_step) = (0, 0);
+        true
+    }
+
     pub fn selected_cell(&self) -> Option<(usize, u32)> {
         self.selected.and_then(|(x, y)| self.cell_at(x, y))
     }
@@ -482,8 +548,17 @@ impl State {
     pub fn set_lens(&mut self, lens: Lens) {
         if self.lens != lens {
             self.lens = lens;
+            // Quanti m² di box: non ha senso, il budget torna alle abitazioni.
+            if !self.tip_allowed(self.tip) {
+                self.tip = 0;
+            }
             self.recolor();
         }
+    }
+
+    /// Tipologia sceglibile con la lente corrente: col budget solo le abitazioni.
+    pub fn tip_allowed(&self, tip: usize) -> bool {
+        self.ds.tipologie.get(tip).is_some_and(|t| self.lens != Lens::Budget || !t.is_parking())
     }
 
     pub fn set_market(&mut self, market: Market) {
@@ -494,7 +569,7 @@ impl State {
     }
 
     pub fn set_tip(&mut self, tip: usize) {
-        if tip < self.ds.tipologie.len() && tip != self.tip {
+        if self.tip_allowed(tip) && tip != self.tip {
             self.tip = tip;
             self.recolor();
         }
@@ -518,7 +593,7 @@ impl State {
     /// una sola data per il censimento.
     pub fn time_len(&self) -> usize {
         match self.lens {
-            Lens::Price => self.ds.semesters.len(),
+            Lens::Price | Lens::Yield | Lens::Budget => self.ds.semesters.len(),
             Lens::Sales => self.ds.ntn_years.len(),
             Lens::Age | Lens::Recent => 1,
         }
@@ -526,7 +601,7 @@ impl State {
 
     pub fn time_index(&self) -> usize {
         match self.lens {
-            Lens::Price => self.sem,
+            Lens::Price | Lens::Yield | Lens::Budget => self.sem,
             Lens::Sales => self.year,
             Lens::Age | Lens::Recent => 0,
         }
@@ -534,7 +609,7 @@ impl State {
 
     pub fn set_time(&mut self, i: usize) {
         match self.lens {
-            Lens::Price => self.set_sem(i),
+            Lens::Price | Lens::Yield | Lens::Budget => self.set_sem(i),
             Lens::Sales => self.set_year(i),
             Lens::Age | Lens::Recent => {}
         }
@@ -546,11 +621,35 @@ impl State {
         self.set_time(i as usize);
     }
 
-    /// Tipologia successiva, ricominciando dalla prima.
+    /// Tipologia successiva tra quelle sceglibili, ricominciando dalla prima.
     pub fn next_tip(&mut self) {
-        if !self.ds.tipologie.is_empty() {
-            self.set_tip((self.tip + 1) % self.ds.tipologie.len());
+        let n = self.ds.tipologie.len();
+        if let Some(t) = (1..n).map(|d| (self.tip + d) % n).find(|&t| self.tip_allowed(t)) {
+            self.set_tip(t);
         }
+    }
+
+    /// Budget del mercato corrente (€, o € al mese per l'affitto).
+    pub fn set_budget(&mut self, market: Market, v: f32) {
+        if v > 0.0 && v.is_finite() && self.budget[market as usize] != v {
+            self.budget[market as usize] = v;
+            if self.lens == Lens::Budget {
+                self.recolor();
+            }
+        }
+    }
+
+    /// Budget del mercato corrente più o meno un passo, dentro la scala del cursore.
+    pub fn step_budget(&mut self, dir: f32) {
+        let m = self.market;
+        let steps = budget_steps(m);
+        let v = (self.budget[m as usize] + dir * BUDGET_STEP[m as usize]).clamp(steps[0], steps[steps.len() - 1]);
+        self.set_budget(m, v);
+    }
+
+    /// Budget come si scrive: "150.000 €" o "700 € al mese".
+    pub fn budget_text(&self) -> String {
+        fill(self.t().budget_money[self.market as usize], &[&fmt::int(self.budget[self.market as usize] as f64)])
     }
 
     /// Scala dei valori del mercato e della tipologia correnti: log(€/m²) agli estremi.
@@ -571,12 +670,45 @@ impl State {
         c.value(&self.ds, self.market, self.tip, self.sem)
     }
 
+    /// Rendimento lordo della cella: affitto di un anno ÷ prezzo, tipologia e semestre correnti.
+    pub fn cell_yield(&self, c: &Cell) -> Option<f32> {
+        let sale = c.value(&self.ds, Market::Sale, self.tip, self.sem)?;
+        let rent = c.value(&self.ds, Market::Rent, self.tip, self.sem)?;
+        Some(rent.mid * 12.0 / sale.mid)
+    }
+
+    /// m² (minimo, medio, massimo) che il budget compra o affitta nella cella.
+    pub fn cell_area(&self, c: &Cell) -> Option<(f32, f32, f32)> {
+        let p = self.cell_value(c)?;
+        let b = self.budget[self.market as usize];
+        Some((b / p.max, b / p.mid, b / p.min))
+    }
+
+    pub fn yield_scale(&self) -> (f32, f32) {
+        self.yield_dom.get(self.tip).copied().unwrap_or(DEFAULT_YIELD)
+    }
+
+    fn yield_t(&self, y: f32) -> f32 {
+        let (lo, hi) = self.yield_scale();
+        ((y - lo) / (hi - lo).max(1e-3)).clamp(0.0, 1.0)
+    }
+
+    pub fn yield_color(&self, y: f32) -> Rgb {
+        ramp(self.pal().rent_yield, self.yield_t(y))
+    }
+
+    pub fn area_color(&self, m2: f32) -> Rgb {
+        self.pal().budget[area_class(m2)]
+    }
+
     /// Numero da scrivere su un esagono abitato visto da vicino, con il colore su cui sta (per
-    /// scegliere l'inchiostro): il €/m² con la lente prezzo, la quota di compravendite del comune
-    /// con quella dei volumi. Le lenti del censimento non hanno numeri sugli esagoni.
+    /// scegliere l'inchiostro): il €/m², il rendimento, i m² del budget, la quota di compravendite
+    /// del comune. Le lenti del censimento non hanno numeri sugli esagoni.
     pub fn cell_number(&self, c: &Cell) -> Option<(String, Rgb)> {
         match self.lens {
             Lens::Price => self.cell_value(c).map(|p| (self.fmt_value(p.mid), self.price_color(p.mid))),
+            Lens::Yield => self.cell_yield(c).map(|y| (fmt::pct1(y as f64), self.yield_color(y))),
+            Lens::Budget => self.cell_area(c).map(|a| (fmt::int(a.1 as f64), self.area_color(a.1))),
             Lens::Sales => self.sales_rate(c.comune as usize).map(|r| (fmt::pct1(r as f64), ramp(self.pal().sales, (r / SALES_MAX).clamp(0.0, 1.0)))),
             Lens::Age | Lens::Recent => None,
         }
@@ -596,6 +728,8 @@ impl State {
     fn cell_t(&self, c: &Cell) -> Option<f32> {
         match self.lens {
             Lens::Price => Some(self.price_t(self.cell_value(c)?.mid)),
+            Lens::Yield => self.cell_yield(c).map(|y| self.yield_t(y)),
+            Lens::Budget => self.cell_area(c).map(|a| area_class(a.1) as f32),
             Lens::Age => c.stats.as_ref()?.median_age_class().map(|k| k as f32),
             Lens::Recent => c.stats.as_ref()?.share_recent().map(|s| (s / RECENT_MAX).clamp(0.0, 1.0)),
             // Dato del comune: lo stesso colore su tutti i suoi esagoni abitati.
@@ -613,11 +747,15 @@ impl State {
 
     pub fn recolor(&mut self) {
         let pal = self.pal();
+        // Rampe continue in PRICE_BUCKETS tinte; epoca e classi di superficie sono categorie.
+        let buckets = |r: &[Rgb]| (0..PRICE_BUCKETS).map(|i| ramp(r, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect();
         let stops: Vec<Rgb> = match self.lens {
-            Lens::Price => (0..PRICE_BUCKETS).map(|i| ramp(pal.price, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
+            Lens::Price => buckets(pal.price),
+            Lens::Yield => buckets(pal.rent_yield),
+            Lens::Budget => pal.budget.to_vec(),
             Lens::Age => pal.age.to_vec(),
-            Lens::Recent => (0..PRICE_BUCKETS).map(|i| ramp(pal.recent, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
-            Lens::Sales => (0..PRICE_BUCKETS).map(|i| ramp(pal.sales, i as f32 / (PRICE_BUCKETS - 1) as f32)).collect(),
+            Lens::Recent => buckets(pal.recent),
+            Lens::Sales => buckets(pal.sales),
         };
         let n = stops.len();
         // Tavolozza: [colori della lente, nessun dato, terreni, terreni nella nebbia × 3] × ombreggiatura.
@@ -654,7 +792,7 @@ impl State {
                             return code(b, k);
                         }
                         let b = match self.cell_t(c) {
-                            Some(t) if self.lens == Lens::Age => (t as usize).min(n - 1),
+                            Some(t) if matches!(self.lens, Lens::Age | Lens::Budget) => (t as usize).min(n - 1),
                             Some(t) => ((t * (n - 1) as f32).round() as usize).min(n - 1),
                             None => n,
                         };
@@ -684,8 +822,8 @@ impl State {
         self.comune_value = self.compute_comune_values();
     }
 
-    /// Valore del comune per il banner (prezzo medio, classe d'epoca mediana, quota recente,
-    /// compravendite sulle abitazioni).
+    /// Valore del comune per il banner (prezzo medio, rendimento, m² del budget, classe d'epoca
+    /// mediana, quota recente, compravendite sulle abitazioni).
     fn compute_comune_values(&self) -> Vec<Option<f32>> {
         let n = self.ds.comuni.len();
         let Some(level) = self.ds.levels.last() else { return vec![None; n] };
@@ -695,12 +833,19 @@ impl State {
         for c in &level.cells {
             let ci = c.comune as usize;
             let Some(s) = &c.stats else { continue };
+            let w = s.edi21.max(0.0) as f64;
             match self.lens {
-                Lens::Price => {
+                Lens::Price | Lens::Budget => {
                     if let Some(pv) = self.cell_value(c) {
-                        let w = s.edi21.max(0.0) as f64;
                         num[ci] += w * pv.mid as f64;
                         den[ci] += w;
+                    }
+                }
+                // Affitto annuo medio ÷ prezzo medio, sulle celle che hanno entrambi.
+                Lens::Yield => {
+                    if let (Some(sale), Some(rent)) = (c.value(&self.ds, Market::Sale, self.tip, self.sem), c.value(&self.ds, Market::Rent, self.tip, self.sem)) {
+                        num[ci] += w * rent.mid as f64 * 12.0;
+                        den[ci] += w * sale.mid as f64;
                     }
                 }
                 Lens::Age | Lens::Recent => ages[ci].iter_mut().zip(&s.age).for_each(|(a, v)| *a += v),
@@ -709,7 +854,8 @@ impl State {
         }
         (0..n)
             .map(|ci| match self.lens {
-                Lens::Price => (den[ci] > 0.0).then(|| (num[ci] / den[ci]) as f32),
+                Lens::Price | Lens::Yield => (den[ci] > 0.0).then(|| (num[ci] / den[ci]) as f32),
+                Lens::Budget => (num[ci] > 0.0).then(|| self.budget[self.market as usize] * (den[ci] / num[ci]) as f32),
                 Lens::Age => median_class(&ages[ci]).map(|k| k as f32),
                 Lens::Recent => {
                     let t: f32 = ages[ci].iter().sum();
@@ -724,6 +870,8 @@ impl State {
         match (self.lens, self.comune_value.get(ci).copied().flatten()) {
             (_, None) => "—".into(),
             (Lens::Price, Some(v)) => self.fmt_value(v),
+            (Lens::Yield, Some(v)) => fmt::pct1(v as f64),
+            (Lens::Budget, Some(v)) => format!("{} m²", fmt::int(v as f64)),
             (Lens::Age, Some(v)) => AGE_SHORT[(v as usize).min(8)].to_string(),
             (Lens::Recent, Some(v)) => fmt::pct(v as f64),
             (Lens::Sales, Some(v)) => fmt::pct1(v as f64),
@@ -734,6 +882,8 @@ impl State {
         match (self.lens, self.comune_value.get(ci).copied().flatten()) {
             (_, None) => self.pal().nodata,
             (Lens::Price, Some(v)) => self.price_color(v),
+            (Lens::Yield, Some(v)) => self.yield_color(v),
+            (Lens::Budget, Some(v)) => self.area_color(v),
             (Lens::Age, Some(v)) => self.pal().age[(v as usize).min(8)],
             (Lens::Recent, Some(v)) => ramp(self.pal().recent, v / RECENT_MAX),
             (Lens::Sales, Some(v)) => ramp(self.pal().sales, v / SALES_MAX),
@@ -758,7 +908,7 @@ impl State {
     /// Periodo sulla linea del tempo: semestre, anno delle compravendite o anno del censimento.
     pub fn time_label(&self) -> String {
         match self.lens {
-            Lens::Price => self.sem_label(),
+            Lens::Price | Lens::Yield | Lens::Budget => self.sem_label(),
             Lens::Sales => self.year_label(),
             Lens::Age | Lens::Recent => CENSUS_YEAR.to_string(),
         }
@@ -877,7 +1027,7 @@ impl State {
 
 fn build_level_idx(l: &Level, origin: [f64; 2], neighbours: &[Neighbour]) -> LevelIdx {
     let layout = Layout::new(l.size, origin);
-    let map: HashMap<Hex, u32> = l.cells.iter().enumerate().map(|(i, c)| (c.hex(), i as u32)).collect();
+    let map: HexMap<u32> = l.cells.iter().enumerate().map(|(i, c)| (c.hex(), i as u32)).collect();
     let mut borders = Vec::new();
     let mut zone_edges = Vec::new();
     let mut outer = Vec::new();
@@ -904,7 +1054,7 @@ fn build_level_idx(l: &Level, origin: [f64; 2], neighbours: &[Neighbour]) -> Lev
         }
     }
     // Confini nella nebbia: tra uno Stato o una regione e l'area o un'altra terra; non sulla costa.
-    let fog_map: HashMap<Hex, u32> = l.fog.iter().enumerate().map(|(i, f)| (Hex::new(f.q, f.r), i as u32)).collect();
+    let fog_map: HexMap<u32> = l.fog.iter().enumerate().map(|(i, f)| (Hex::new(f.q, f.r), i as u32)).collect();
     let land = |k: u8| neighbours.get(k as usize).is_some_and(|n| n.realm != Realm::Sea);
     let (mut frontiers, mut land_frontiers) = (Vec::new(), Vec::new());
     for (i, f) in l.fog.iter().enumerate().filter(|(_, f)| land(f.neighbour)) {
@@ -930,6 +1080,31 @@ fn default_domain(market: Market) -> (f32, f32) {
     }
 }
 
+/// Valori del cursore del budget, più radi salendo: € per comprare, € al mese per affittare.
+pub fn budget_steps(market: Market) -> Vec<f32> {
+    let spans: [(f32, f32, f32); 3] = match market {
+        Market::Sale => [(50_000.0, 200_000.0, 10_000.0), (200_000.0, 500_000.0, 25_000.0), (500_000.0, 1_000_000.0, 50_000.0)],
+        Market::Rent => [(300.0, 1000.0, 50.0), (1000.0, 2000.0, 100.0), (2000.0, 3000.0, 250.0)],
+    };
+    let mut v: Vec<f32> = spans.iter().flat_map(|&(a, b, step)| (0..((b - a) / step) as usize).map(move |k| a + step * k as f32)).collect();
+    v.push(spans[2].1);
+    v
+}
+
+/// Scala del rendimento se mancano i dati: 3–7%.
+const DEFAULT_YIELD: (f32, f32) = (0.03, 0.07);
+
+/// Classe di superficie (indice 0..5 in [`AREA_CLASSES`]) di `m2`.
+pub fn area_class(m2: f32) -> usize {
+    AREA_CLASSES.partition_point(|&b| m2 >= b)
+}
+
+/// Scala del rendimento lordo: affitto di un anno ÷ prezzo, nella stessa zona e semestre.
+fn yield_domain(ds: &Dataset, tip: usize) -> (f32, f32) {
+    let y = |q: &Quote| (q.lmax > 0.0 && q.mid() > 0.0).then(|| (q.lmin + q.lmax) * 6.0 / q.mid());
+    p3_p97(ds, tip, y).map_or(DEFAULT_YIELD, |(lo, hi)| (lo, hi.max(lo + 0.005)))
+}
+
 /// Primo semestre da cui la serie (min, medio, max) resta uguale fino a `sel`; i semestri
 /// senza dato non interrompono il tratto. `None` se a `sel` non c'è un valore.
 pub fn unchanged_since(series: &[Option<(f32, f32, f32)>], sel: usize) -> Option<usize> {
@@ -946,22 +1121,23 @@ pub fn unchanged_since(series: &[Option<(f32, f32, f32)>], sel: usize) -> Option
     Some(start)
 }
 
-/// Scala colori su tutti i semestri: lo stesso colore vuol dire lo stesso valore in ogni semestre.
-fn price_domain(ds: &Dataset, market: Market, tip: usize) -> (f32, f32) {
-    let mut v: Vec<f32> = ds
-        .zones
-        .iter()
-        .filter_map(|z| z.quotes.get(tip))
-        .flat_map(|s| s.iter().flatten().filter_map(|q| q.band(market)).map(|(a, b)| (a + b) / 2.0))
-        .filter(|m| *m > 0.0)
-        .collect();
+/// Estremi della scala colori (3° e 97° percentile) di un valore calcolato su ogni quotazione
+/// della tipologia, in tutti i semestri: lo stesso colore vuol dire lo stesso valore in ogni
+/// semestre. `None` con meno di 4 valori.
+fn p3_p97(ds: &Dataset, tip: usize, f: impl Fn(&Quote) -> Option<f32>) -> Option<(f32, f32)> {
+    let mut v: Vec<f32> = ds.zones.iter().filter_map(|z| z.quotes.get(tip)).flat_map(|s| s.iter().flatten().filter_map(&f)).collect();
     if v.len() < 4 {
-        return default_domain(market);
+        return None;
     }
     v.sort_by(|a, b| a.total_cmp(b));
     let p = |q: f32| v[((v.len() - 1) as f32 * q).round() as usize];
-    let (lo, hi) = (p(0.03), p(0.97));
-    (lo.ln(), hi.max(lo * 1.5).ln())
+    Some((p(0.03), p(0.97)))
+}
+
+/// Scala dei prezzi: log(€/m²).
+fn price_domain(ds: &Dataset, market: Market, tip: usize) -> (f32, f32) {
+    let mid = |q: &Quote| q.band(market).map(|(a, b)| (a + b) / 2.0).filter(|m| *m > 0.0);
+    p3_p97(ds, tip, mid).map_or(default_domain(market), |(lo, hi)| (lo.ln(), hi.max(lo * 1.5).ln()))
 }
 
 /// Colorazione "greedy" dei comuni: vicini con colori diversi, uso bilanciato della palette.
@@ -1043,6 +1219,27 @@ mod tests {
             levels: vec![Level { size: 500.0, cells, fog: vec![FogCell { q: 2, r: 0, ground: Ground { water: 100, ..Default::default() }, fade: 1, neighbour: NO_NEIGHBOUR }] }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn egg_spells_mister_in_order() {
+        let mut ds = tiny_dataset();
+        ds.comuni[1].name = "Staranzano".into(); // cella 1: senza località, il nome è il comune
+        let mut st = State::new(ds, 800.0, 600.0);
+        // Sceglie la cella `i` dopo aver dato alla località della cella 0 il nome `place`.
+        let mut n = 0.0;
+        let mut pick = |i: u32, place: &str| {
+            st.ds.places[0].name = place.into();
+            let (x, y) = st.idx[0].layout.center(st.cell(0, i).hex());
+            n += 1.0;
+            st.select(x + n, y); // ogni volta un punto diverso: è una nuova scelta
+            st.egg_check()
+        };
+        assert!(!pick(0, "Micottis") && !pick(1, "") && pick(0, "Erto"), "mi, st, er: la W");
+        assert!(!pick(1, "") && !pick(0, "Micottis") && !pick(0, "Erto"), "si riparte da capo: serve prima mi");
+        assert!(!pick(0, "Mione") && !pick(0, "Erto") && !pick(0, "Micottis") && !pick(1, "") && pick(0, "erbezzo"), "fuori ordine ricomincia da mi");
+        // La stessa scelta vista a ogni frame conta una volta sola.
+        assert!(!pick(0, "Micottis") && !pick(1, "") && !st.egg_check());
     }
 
     #[test]
@@ -1172,15 +1369,15 @@ mod tests {
         ds.semesters = vec![20252, 20261];
         let mut st = State::new(ds, 800.0, 600.0);
         st.set_sem(1);
-        assert!(st.has_history() && st.lens.by_market());
+        assert!(st.has_history() && st.lens.uses_tip());
         assert_eq!(st.time_label(), "2026/1");
         for lens in [Lens::Age, Lens::Recent] {
             st.set_lens(lens);
-            assert!(!st.has_history() && !st.lens.by_market());
+            assert!(!st.has_history() && !st.lens.uses_tip());
             assert_eq!(st.time_label(), "2011", "dati del solo censimento 2011");
         }
         st.set_lens(Lens::Sales);
-        assert!(st.has_history() && !st.lens.by_market());
+        assert!(st.has_history() && !st.lens.uses_tip());
         assert_eq!(st.time_label(), "2025", "compravendite: parte dall'ultimo anno");
         st.step_time(-1);
         st.step_time(-1);
@@ -1188,6 +1385,98 @@ mod tests {
         st.set_lens(Lens::Price);
         assert_eq!((st.sem, st.time_label().as_str()), (1, "2026/1"), "il semestre scelto resta");
         assert!(!State::new(tiny_dataset(), 800.0, 600.0).has_history(), "un solo semestre: niente da scorrere");
+    }
+
+    #[test]
+    fn yield_lens_uses_rent_and_price() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        st.set_market(Market::Rent);
+        st.set_lens(Lens::Yield);
+        assert!(st.lens.uses_tip() && !st.lens.uses_market());
+        let c = st.cell(0, 0).clone();
+        assert!((st.cell_yield(&c).unwrap() - 12.0 * 3.5 / 900.0).abs() < 1e-6, "affitto 3,5 €/m² al mese su 900 €/m²");
+        assert_eq!(st.cell_number(&c).unwrap().0, "4,7%");
+        assert_eq!(st.comune_value_text(0), "4,7%");
+        assert_eq!(st.comune_value_text(1), "—");
+    }
+
+    #[test]
+    fn budget_lens_turns_money_into_m2() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        st.set_lens(Lens::Budget);
+        let c = st.cell(0, 0).clone();
+        let (lo, mid, hi) = st.cell_area(&c).unwrap();
+        assert_eq!((lo, mid.round(), hi), (100.0, 111.0, 125.0), "100.000 € a 800–1.000 €/m²");
+        assert_eq!((area_class(mid), st.comune_value_text(0).as_str()), (2, "111 m²"));
+        st.set_market(Market::Rent);
+        assert_eq!(st.cell_area(&c).unwrap().1.round(), 143.0, "500 € al mese a 3,5 €/m²");
+        let gen = st.color_gen;
+        st.set_budget(Market::Rent, 300.0);
+        assert_ne!(st.color_gen, gen, "cambiare il budget ricolora la mappa");
+        assert_eq!(area_class(st.cell_area(&c).unwrap().1), 2, "86 m²: classe 85–115");
+        assert_eq!(st.budget_text(), "300 € al mese");
+        assert_eq!([area_class(49.9), area_class(50.0), area_class(145.0)], [0, 1, 4]);
+    }
+
+    #[test]
+    fn budget_lens_keeps_to_homes() {
+        let mut ds = tiny_dataset();
+        ds.tipologie.push(Tipologia { code: 13, name: "Box".into() });
+        for z in &mut ds.zones {
+            z.quotes.push(vec![None]);
+        }
+        let mut st = State::new(ds, 800.0, 600.0);
+        st.set_tip(1);
+        assert_eq!(st.tip, 1, "il box si sceglie con la lente prezzo");
+        st.set_lens(Lens::Budget);
+        assert_eq!(st.tip, 0, "col budget si torna alle abitazioni");
+        st.set_tip(1);
+        st.next_tip();
+        assert!(st.tip == 0 && !st.tip_allowed(1));
+        assert!(crate::ui::tip_menu_html(&st).contains("data-tip=\"1\" disabled"));
+    }
+
+    #[test]
+    fn budget_buttons_step_and_stop_at_the_ends() {
+        let mut st = State::new(tiny_dataset(), 800.0, 600.0);
+        st.set_lens(Lens::Budget);
+        st.step_budget(1.0);
+        assert_eq!(st.budget[Market::Sale as usize], 110_000.0);
+        for _ in 0..200 {
+            st.step_budget(1.0);
+        }
+        assert_eq!(st.budget[Market::Sale as usize], 1_000_000.0);
+        st.set_market(Market::Rent);
+        st.step_budget(-1.0);
+        assert_eq!(st.budget[Market::Rent as usize], 450.0);
+        assert_eq!(st.budget[Market::Sale as usize], 1_000_000.0, "ogni mercato ha il suo budget");
+    }
+
+    #[test]
+    fn budget_steps_are_round_and_growing() {
+        for m in Market::ALL {
+            let s = budget_steps(m);
+            assert!(s.windows(2).all(|w| w[0] < w[1]));
+            assert!(s.contains(&DEFAULT_BUDGET[m as usize]), "il budget iniziale è un passo del cursore");
+        }
+        assert_eq!(budget_steps(Market::Sale).last(), Some(&1_000_000.0));
+    }
+
+    #[test]
+    fn panel_garage_line_falls_back_to_an_older_semester() {
+        let mut ds = tiny_dataset();
+        ds.semesters = vec![20252, 20261];
+        ds.tipologie.push(Tipologia { code: 13, name: "Box".into() });
+        let q = Quote { cmin: 800.0, cmax: 1000.0, lmin: 3.0, lmax: 4.0, stato: 0 };
+        let garage = Quote { cmin: 400.0, cmax: 600.0, lmin: 2.0, lmax: 3.0, stato: 0 };
+        ds.zones[0].quotes = vec![vec![Some(q), Some(q)], vec![Some(garage), None]];
+        ds.zones[1].quotes = vec![vec![None; 2]; 2];
+        let mut st = State::new(ds, 800.0, 600.0);
+        st.set_sem(1);
+        let html = crate::ui::panel_html(&st, 0, 0);
+        assert!(html.contains("Box auto: 400–600 €/m² · affitto 2,5 €/m² al mese (2025/2)"), "{html}");
+        st.set_tip(1);
+        assert!(!crate::ui::panel_html(&st, 0, 0).contains("Box auto:"), "sul box niente riga del box");
     }
 
     #[test]

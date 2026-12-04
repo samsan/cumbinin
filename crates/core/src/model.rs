@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::hex::Hex;
 
 /// Incrementare quando cambia il formato binario.
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 7;
 
 /// Raggi (m) dei livelli di dettaglio, dal più grossolano al più fine.
 pub const LEVEL_SIZES: [f64; 4] = [4000.0, 1500.0, 500.0, 200.0];
@@ -85,6 +85,13 @@ pub const NO_NEIGHBOUR: u8 = u8::MAX;
 pub struct Tipologia {
     pub code: u8,
     pub name: String,
+}
+
+impl Tipologia {
+    /// Pertinenze della casa (box, posti auto coperti e scoperti), non abitazioni.
+    pub fn is_parking(&self) -> bool {
+        matches!(self.code, 13..=15)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -175,12 +182,53 @@ pub struct Place {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(from = "LevelWire", into = "LevelWire")]
 pub struct Level {
     pub size: f64,
     /// Celle dell'area, ordinate per (r, q).
     pub cells: Vec<Cell>,
     /// "Nebbia di guerra" attorno all'area (terre vicine e mare): solo terreno, ordinate per (r, q).
     pub fog: Vec<FogCell>,
+}
+
+/// Sul file le coordinate (q, r) di ogni cella sono la differenza da quelle della precedente:
+/// ordinate per riga, sono quasi tutte (1, 0) e si comprimono a poco o nulla (−300 kB).
+#[derive(Serialize, Deserialize)]
+struct LevelWire {
+    size: f64,
+    cells: Vec<Cell>,
+    fog: Vec<FogCell>,
+}
+
+/// Coordinate assolute → differenze dalla cella precedente (`encode`), o il contrario.
+fn delta_qr<'a>(cells: impl Iterator<Item = (&'a mut i32, &'a mut i32)>, encode: bool) {
+    let mut prev = (0, 0);
+    for (q, r) in cells {
+        if encode {
+            let abs = (*q, *r);
+            (*q, *r) = (abs.0 - prev.0, abs.1 - prev.1);
+            prev = abs;
+        } else {
+            (*q, *r) = (*q + prev.0, *r + prev.1);
+            prev = (*q, *r);
+        }
+    }
+}
+
+impl From<Level> for LevelWire {
+    fn from(mut l: Level) -> Self {
+        delta_qr(l.cells.iter_mut().map(|c| (&mut c.q, &mut c.r)), true);
+        delta_qr(l.fog.iter_mut().map(|c| (&mut c.q, &mut c.r)), true);
+        LevelWire { size: l.size, cells: l.cells, fog: l.fog }
+    }
+}
+
+impl From<LevelWire> for Level {
+    fn from(mut l: LevelWire) -> Self {
+        delta_qr(l.cells.iter_mut().map(|c| (&mut c.q, &mut c.r)), false);
+        delta_qr(l.fog.iter_mut().map(|c| (&mut c.q, &mut c.r)), false);
+        Level { size: l.size, cells: l.cells, fog: l.fog }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
@@ -588,6 +636,16 @@ mod tests {
         assert_eq!(g(1100, 25, 0), Relief::Mountains);
         assert_eq!(g(2100, 30, 0), Relief::Peaks);
         assert_eq!(g(0, 0, 80), Relief::Water);
+    }
+
+    #[test]
+    fn level_coordinates_round_trip_as_deltas() {
+        let cell = |q, r| Cell { q, r, comune: 0, land: 1.0, place: None, zones: vec![], stats: None, ground: Ground::default() };
+        let fog = |q, r| FogCell { q, r, ground: Ground::default(), fade: 0, neighbour: NO_NEIGHBOUR };
+        let l = Level { size: 200.0, cells: vec![cell(-3, -2), cell(-2, -2), cell(5, -1)], fog: vec![fog(-7, 4), fog(9, 4)] };
+        let back: Level = postcard::from_bytes(&postcard::to_allocvec(&l).unwrap()).unwrap();
+        let qr = |l: &Level| (l.cells.iter().map(|c| (c.q, c.r)).collect::<Vec<_>>(), l.fog.iter().map(|c| (c.q, c.r)).collect::<Vec<_>>());
+        assert_eq!(qr(&back), qr(&l));
     }
 
     #[test]

@@ -3,7 +3,34 @@
 //! Le coordinate "mondo" sono metri nel sistema di lavoro (TM 13°E) con l'asse y verso nord.
 //! Riferimento: <https://www.redblobgames.com/grids/hexagons/>.
 
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
 const SQRT3: f64 = 1.732_050_807_568_877_2;
+
+/// Mappa con chiave esagono. L'hash predefinito (SipHash, contro gli attacchi) costa: qui le
+/// chiavi sono due interi e basta moltiplicarli e ripiegarli.
+pub type HexMap<V> = HashMap<Hex, V, BuildHasherDefault<HexHasher>>;
+
+#[derive(Default)]
+pub struct HexHasher(u64);
+
+impl Hasher for HexHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = self.0.rotate_left(8) ^ b as u64;
+        }
+    }
+
+    fn write_i32(&mut self, v: i32) {
+        self.0 = (self.0 << 32) | v as u32 as u64;
+    }
+
+    fn finish(&self) -> u64 {
+        let h = self.0.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        h ^ (h >> 29)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hex {

@@ -30,7 +30,7 @@ use crate::geom::{Poly, PolyIndex};
 use crate::istat::{self, Loc, Sez21};
 use crate::lands::{self, Lands};
 use crate::ntn;
-use crate::omi::{self, RESIDENTIAL};
+use crate::omi;
 use crate::project::{now_rfc3339, write_atomic, Lock, Project};
 use crate::terrain::{flat_shade, PointGround, Terrain};
 
@@ -270,9 +270,7 @@ pub fn run(p: &Project, lock: &Lock, step: f64) -> Result<()> {
     semesters.sort();
     semesters.dedup();
     let sem_idx: HashMap<u16, usize> = semesters.iter().enumerate().map(|(i, s)| (*s, i)).collect();
-    let tip_codes: Vec<(u8, &str)> = RESIDENTIAL
-        .iter()
-        .copied()
+    let tip_codes: Vec<(u8, &str)> = omi::kept_types()
         .filter(|(c, _)| omi_data.values.iter().any(|v| v.cod_tip == *c))
         .collect();
     let tip_idx: HashMap<u8, usize> = tip_codes.iter().enumerate().map(|(i, (c, _))| (*c, i)).collect();

@@ -15,7 +15,7 @@ use crate::fmt::{self, esc};
 use crate::i18n::{fill, Lang};
 use crate::minimap::Minimap;
 use crate::render;
-use crate::state::{Lens, SearchHit, State};
+use crate::state::{budget_steps, Lens, SearchHit, State, BUDGET_STEP};
 use crate::theme::Theme;
 use crate::ui;
 
@@ -56,6 +56,8 @@ const LANG_KEY: &str = "cumbinin.lang";
 const CVD_KEY: &str = "cumbinin.cvd";
 const THEME_KEY: &str = "cumbinin.theme";
 const LEGEND_KEY: &str = "cumbinin.legend";
+/// Budget per comprare e per affittare: "100000,500".
+const BUDGET_KEY: &str = "cumbinin.budget";
 
 /// Bandiere sui banner, per codice ISTAT del comune: solo i capoluoghi delle ex province e solo
 /// perché documentate (fonti e licenze in `web/flags/LICENZE.txt` e nella finestra Fonti).
@@ -179,6 +181,9 @@ fn frame(_t: f64) {
         }
         let settling = a.renderer.draw(&a.ctx, &a.fx, &a.st, a.dpr, t);
         sync_panel(a);
+        if a.st.egg_check() {
+            show_egg();
+        }
         // Dopo il pannello: sul telefono, aperto, nasconde la minimappa (e ne azzera le dimensioni).
         a.mini.draw(&a.st, a.dpr);
         animating || settling
@@ -187,6 +192,17 @@ fn frame(_t: f64) {
     if again {
         request_frame();
     }
+}
+
+/// La sorpresa (vedi `State::egg_check`): una W che dal centro si allarga a tutto schermo e
+/// svanisce in 3 secondi (`.egg` nel CSS); finita l'animazione, l'elemento se ne va.
+fn show_egg() {
+    let (Ok(w), Some(body)) = (doc().create_element("div"), doc().body()) else { return };
+    w.set_class_name("egg");
+    let _ = w.set_attribute("aria-hidden", "true");
+    w.set_text_content(Some("W"));
+    let _ = body.append_child(&w);
+    on::<Event>(&w.clone().into(), "animationend", move |_| w.remove());
 }
 
 /// Lingua iniziale: la scelta salvata, altrimenti quella del browser (inglese se non è
@@ -241,7 +257,13 @@ async fn boot() -> Result<(), JsValue> {
     st.set_cvd(storage_get(CVD_KEY).as_deref() == Some("1"));
     st.set_theme(storage_get(THEME_KEY).and_then(|s| Theme::from_code(&s)).unwrap_or_default());
     theme_page(st.theme);
-
+    if let Some(b) = storage_get(BUDGET_KEY) {
+        for (m, v) in Market::ALL.into_iter().zip(b.split(',')) {
+            if let Ok(v) = v.parse() {
+                st.set_budget(m, v);
+            }
+        }
+    }
 
     let mut renderer = render::Renderer::new()?;
     // Chi chiede meno movimento non vede l'impulso della selezione.
@@ -398,6 +420,7 @@ fn apply_lang(a: &mut App) {
         }
     }
     set_label("tipbtn", &format!("{} (T)", t.tip_label));
+    let _ = el("budget").set_attribute("aria-label", t.budget);
     let _ = el("tipmenu").set_attribute("aria-label", t.tip_label);
     let _ = el("sem").set_attribute("aria-label", t.sem);
     set_label("semprev", &format!("{} ([)", t.sem_prev));
@@ -416,6 +439,7 @@ fn apply_lang(a: &mut App) {
     set_label("zin", &format!("{} (+)", t.zoom_in));
     set_label("zout", &format!("{} (−)", t.zoom_out));
     set_label("zhome", &format!("{} (0)", t.zoom_home));
+    set_label("maponly", t.map_only);
     set_label("legbtn", t.legend);
     set_label("minicanvas", t.minimap);
     set_text("t-disclaimer", t.disclaimer);
@@ -460,17 +484,41 @@ fn refresh_controls(a: &App) {
     }
     set_flag(&el("semprev"), "disabled", !history || i == 0);
     set_flag(&el("semnext"), "disabled", !history || i >= last);
-    // Compra / affitta e tipologia: solo per la lente del prezzo.
-    let omi = st.lens.by_market();
-    if let Ok(list) = doc().query_selector_all("[data-market], #tipbtn") {
+    // Tipologia: per le lenti dei dati OMI; compra / affitta anche, ma non per il rendimento,
+    // che li usa entrambi.
+    let (tip_on, market_on) = (st.lens.uses_tip(), st.lens.uses_market());
+    if let Ok(list) = doc().query_selector_all("[data-market]") {
         for k in 0..list.length() {
             if let Some(n) = list.get(k).and_then(|n| n.dyn_into::<Element>().ok()) {
-                set_flag(&n, "disabled", !omi);
+                set_flag(&n, "disabled", !market_on);
             }
         }
     }
-    let _ = el("omi").class_list().toggle_with_force("dim", !omi);
+    set_flag(&el("tipbtn"), "disabled", !tip_on);
+    let _ = el("omi").class_list().toggle_with_force("dim", !tip_on);
+    let _ = el("market").class_list().toggle_with_force("dim", tip_on && !market_on);
     set_text("tipname", ui::tip_texts(st, st.tip).0);
+    // Budget: solo con la sua lente, sui valori del mercato corrente.
+    set_flag(&el("budgetbox"), "hidden", st.lens != Lens::Budget);
+    if st.lens == Lens::Budget {
+        let m = st.market as usize;
+        let steps = budget_steps(st.market);
+        let b = st.budget[m];
+        // Il cursore va sul valore più vicino: con − e + il budget può stare tra due tacche.
+        let i = (0..steps.len()).min_by(|&x, &y| (steps[x] - b).abs().total_cmp(&(steps[y] - b).abs())).unwrap_or(0);
+        let text = st.budget_text();
+        set_text("budgetlabel", &text);
+        if let Ok(s) = el("budget").dyn_into::<HtmlInputElement>() {
+            s.set_max(&(steps.len() - 1).to_string());
+            s.set_value(&i.to_string());
+            let _ = s.set_attribute("aria-valuetext", &text);
+        }
+        let step = fill(st.t().budget_money[m], &[&fmt::int(BUDGET_STEP[m] as f64)]);
+        set_label("budgetminus", &format!("−{step}"));
+        set_label("budgetplus", &format!("+{step}"));
+        set_flag(&el("budgetminus"), "disabled", b <= steps[0]);
+        set_flag(&el("budgetplus"), "disabled", b >= steps[steps.len() - 1]);
+    }
     if menu_open() {
         el("tipmenu").set_inner_html(&ui::tip_menu_html(st));
     }
@@ -533,10 +581,44 @@ fn toggle_theme() {
     }
 }
 
-/// Compra / affitta e tipologia: con le lenti del censimento sono disattivati, tasti compresi.
+/// Compra / affitta: solo con le lenti che lo seguono, tasti compresi.
 fn market_update(f: impl FnOnce(&mut State)) {
     update(|st| {
-        if st.lens.by_market() {
+        if st.lens.uses_market() {
+            f(st);
+        }
+    });
+}
+
+/// Budget del mercato corrente, salvato per la prossima visita.
+fn budget_update(f: impl FnOnce(&mut State)) {
+    update(|st| {
+        f(st);
+        storage_set(BUDGET_KEY, &format!("{},{}", st.budget[0], st.budget[1]));
+    });
+}
+
+/// Solo la mappa (telefono): barra e linea del tempo escono dallo schermo; lo stesso pulsante le
+/// riporta. Lo stato è la classe del body, che il CSS applica solo sugli schermi piccoli.
+fn toggle_map_only() {
+    let btn = el("maponly");
+    let on = btn.get_attribute("aria-pressed").as_deref() != Some("true");
+    let _ = btn.set_attribute("aria-pressed", if on { "true" } else { "false" });
+    if let Some(body) = doc().body() {
+        let _ = body.class_list().toggle_with_force("map-only", on);
+    }
+    if on {
+        close_tip_menu(false);
+        for id in ["topbar", "foot"] {
+            release_focus(&el(id));
+        }
+    }
+}
+
+/// Tipologia: solo con le lenti dei dati OMI, tasti compresi.
+fn tip_update(f: impl FnOnce(&mut State)) {
+    update(|st| {
+        if st.lens.uses_tip() {
             f(st);
         }
     });
@@ -586,8 +668,8 @@ fn pick_result(i: usize) {
     }
 }
 
-/// Link diretti: `#q=Sacile&mercato=rent&lente=age&sem=0&tip=1&lang=fur&cb=1&stile=antica`
-/// (tutti facoltativi).
+/// Link diretti: `#q=Sacile&mercato=rent&lente=budget&budget=200000&canone=800&sem=0&tip=1&lang=fur&cb=1&stile=antica`
+/// (tutti facoltativi; `budget` in € per comprare, `canone` in € al mese per affittare).
 fn apply_hash() {
     let hash = window().location().hash().unwrap_or_default();
     let hash = js_sys::decode_uri_component(hash.trim_start_matches('#'))
@@ -616,6 +698,11 @@ fn apply_hash() {
             "tip" => {
                 if let Ok(t) = v.parse::<usize>() {
                     update(|st| st.set_tip(t));
+                }
+            }
+            "budget" | "canone" => {
+                if let Ok(b) = v.parse::<f32>() {
+                    update(|st| st.set_budget(if k == "budget" { Market::Sale } else { Market::Rent }, b));
                 }
             }
             "lang" => {
@@ -715,7 +802,7 @@ fn close_tip_menu(refocus: bool) {
 
 /// Sposta il fuoco tra le voci del menu delle tipologie, in cerchio.
 fn tip_menu_move(d: i32) {
-    let Ok(items) = el("tipmenu").query_selector_all("button") else { return };
+    let Ok(items) = el("tipmenu").query_selector_all("button:not(:disabled)") else { return };
     let n = items.length() as i32;
     if n == 0 {
         return;
@@ -781,13 +868,13 @@ fn on_key(e: KeyboardEvent) {
         "+" | "=" => zoom_center(1.6),
         "-" | "_" => zoom_center(1.0 / 1.6),
         "0" | "h" | "H" | "Home" => fly(|st| st.home_camera()),
-        "1" => update(|st| st.set_lens(Lens::Price)),
-        "2" => update(|st| st.set_lens(Lens::Age)),
-        "3" => update(|st| st.set_lens(Lens::Recent)),
-        "4" => update(|st| st.set_lens(Lens::Sales)),
+        "1" | "2" | "3" | "4" | "5" | "6" => {
+            let lens = Lens::ALL[key.parse::<usize>().unwrap_or(1) - 1];
+            update(|st| st.set_lens(lens));
+        }
         "[" | "," => time_update(|st| st.step_time(-1)),
         "]" | "." => time_update(|st| st.step_time(1)),
-        "t" | "T" => market_update(|st| st.next_tip()),
+        "t" | "T" => tip_update(|st| st.next_tip()),
         "m" | "M" => market_update(|st| st.set_market(if st.market == Market::Sale { Market::Rent } else { Market::Sale })),
         "c" | "C" => toggle_cvd(),
         "p" | "P" => toggle_theme(),
@@ -1014,7 +1101,7 @@ fn attach_events() {
             .and_then(|b| b.get_attribute("data-tip"))
             .and_then(|s| s.parse::<usize>().ok());
         if let Some(t) = tip {
-            market_update(|st| st.set_tip(t));
+            tip_update(|st| st.set_tip(t));
             close_tip_menu(true);
         }
     });
@@ -1055,6 +1142,23 @@ fn attach_events() {
     on_click("semprev", |_| time_update(|st| st.step_time(-1)));
     on_click("semnext", |_| time_update(|st| st.step_time(1)));
 
+    // Budget: il cursore scorre su valori arrotondati, sempre più radi.
+    on::<Event>(&el("budget").into(), "input", |e| {
+        let i = e
+            .target()
+            .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
+            .and_then(|s| s.value().parse::<usize>().ok());
+        if let Some(i) = i {
+            budget_update(|st| {
+                if let Some(&v) = budget_steps(st.market).get(i) {
+                    st.set_budget(st.market, v);
+                }
+            });
+        }
+    });
+    on_click("budgetminus", |_| budget_update(|st| st.step_budget(-1.0)));
+    on_click("budgetplus", |_| budget_update(|st| st.step_budget(1.0)));
+
     // Ricerca.
     on::<Event>(&el("search").into(), "input", |e| {
         let q = e.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok()).map(|i| i.value()).unwrap_or_default();
@@ -1089,6 +1193,7 @@ fn attach_events() {
     on_click("zin", |_| zoom_center(1.8));
     on_click("zout", |_| zoom_center(1.0 / 1.8));
     on_click("zhome", |_| fly(|st| st.home_camera()));
+    on_click("maponly", |_| toggle_map_only());
     on_click("panel-close", |_| {
         with_app(|a| a.st.panel = false);
         request_frame();

@@ -24,7 +24,8 @@ export CARGO_ENCODED_RUSTFLAGS
 cargo build --release --target wasm32-unknown-unknown -p cumbinin-app
 rm -rf dist
 mkdir -p dist/pkg
-wasm-bindgen --target web --no-typescript --out-dir dist/pkg \
+# Senza i nomi delle funzioni (servono solo a leggere le tracce di un panic): il wasm pesa un terzo in meno.
+wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir dist/pkg \
   target/wasm32-unknown-unknown/release/cumbinin_app.wasm
 if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Os -o dist/pkg/cumbinin_app_bg.wasm dist/pkg/cumbinin_app_bg.wasm

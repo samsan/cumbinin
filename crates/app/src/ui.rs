@@ -1,12 +1,13 @@
 //! HTML dei pannelli (esagono, legenda, fonti, tipologie, scorciatoie). Solo stringhe:
 //! il collegamento al DOM è in `web.rs`.
 
+use cumbinin_core::color::Rgb;
 use cumbinin_core::hex::hex_area;
 use cumbinin_core::model::*;
 
 use crate::fmt::{self, esc};
 use crate::i18n::{fill, T};
-use crate::state::{unchanged_since, Lens, State, RECENT_MAX, SALES_MAX, STALE_SEMESTERS};
+use crate::state::{unchanged_since, Lens, State, AREA_CLASSES, RECENT_MAX, SALES_MAX, STALE_SEMESTERS};
 
 /// Nome breve, nome completo e spiegazione della tipologia `i` del dataset.
 pub fn tip_texts<'a>(st: &'a State, i: usize) -> (&'a str, &'a str, &'a str) {
@@ -51,48 +52,78 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
         terrain
     ));
 
-    // ---- prezzo (compravendita) o canone (affitto), con l'altro mercato e il rendimento sotto
+    // ---- valore della lente: prezzo (compravendita) o canone (affitto) con l'altro mercato e il
+    // rendimento sotto; il rendimento coi due valori; i m² che il budget compra o affitta.
     let rent_section = st.market == Market::Rent;
     let (unit, range, no_quote) = if rent_section { (t.per_month, t.rent_range, t.no_rent_quote) } else { ("€/m²", t.price_range, t.no_quote) };
     let series = st.price_series(level, i);
+    let big = |color: Rgb, value: String, unit: &str| format!("<div class=\"big\" style=\"--v:{}\"><span class=\"gem\"></span>{value}<small> {unit}</small></div>", color.css());
     h.push_str("<section class=\"yield\">");
-    match st.cell_value(c) {
-        Some(pv) => {
-            h.push_str(&format!(
-                "<div class=\"big\" style=\"--v:{}\"><span class=\"gem\"></span>{}<small> {unit}</small></div><div class=\"range\">{} · {} · {} · {}</div>",
-                st.price_color(pv.mid).css(),
-                st.fmt_value(pv.mid),
-                fill(range, &[&st.fmt_value(pv.min), &st.fmt_value(pv.max)]),
-                esc(tip_name),
-                fill(t.stato, &[t.stati.get(pv.stato as usize).copied().unwrap_or(t.stati[0])]),
-                sem
-            ));
-            // Molte quotazioni OMI restano identiche per anni: lo si dice subito sotto il valore.
-            if let Some(s0) = unchanged_since(&series, st.sem).filter(|s0| st.sem - s0 >= STALE_SEMESTERS) {
-                let year = (ds.semesters[s0] / 10).to_string();
-                // Se prima non c'è nessun dato, la revisione può essere più vecchia dei nostri dati.
-                let year = if series[..s0].iter().all(Option::is_none) { fill(t.or_earlier, &[&year]) } else { year };
-                h.push_str(&format!("<div class=\"stale\" role=\"note\">{}</div>", fill(t.stale, &[&year])));
+    if st.lens == Lens::Yield {
+        match (c.value(ds, Market::Sale, st.tip, st.sem), c.value(ds, Market::Rent, st.tip, st.sem)) {
+            (Some(sale), Some(rent)) => {
+                let y = rent.mid * 12.0 / sale.mid;
+                h.push_str(&big(st.yield_color(y), fmt::pct1(y as f64), t.lens_long[Lens::Yield as usize].trim()));
+                h.push_str(&format!(
+                    "<div class=\"range\">{} · {} · {}</div><div class=\"rent\">{}</div>",
+                    fill(t.years_to_buy, &[&fmt::int(1.0 / y as f64)]),
+                    esc(tip_name),
+                    sem,
+                    fill(t.yield_prices, &[&fmt::int(sale.mid as f64), &fmt::dec1(rent.mid as f64)])
+                ));
             }
-            let other = c.value(ds, if rent_section { Market::Sale } else { Market::Rent }, st.tip, st.sem);
-            if let Some(o) = other {
-                let (sale, rent) = if rent_section { (o.mid, pv.mid) } else { (pv.mid, o.mid) };
-                let yield_ = fmt::pct((rent * 12.0 / sale) as f64);
-                let line = if rent_section { fill(t.buy_line, &[&fmt::int(sale as f64), &yield_]) } else { fill(t.rent, &[&fmt::dec1(rent as f64), &yield_]) };
-                h.push_str(&format!("<div class=\"rent\">{line}</div>"));
+            _ => h.push_str(&format!("<div class=\"big none\">—</div><div class=\"range\">{}</div>", fill(t.no_yield, &[&esc(tip_name), &sem]))),
+        }
+    } else {
+        match st.cell_value(c) {
+            Some(pv) => {
+                let stato = fill(t.stato, &[t.stati.get(pv.stato as usize).copied().unwrap_or(t.stati[0])]);
+                if let (Lens::Budget, Some((lo, mid, hi))) = (st.lens, st.cell_area(c)) {
+                    h.push_str(&big(st.area_color(mid), fmt::int(mid as f64), "m²"));
+                    h.push_str(&format!(
+                        "<div class=\"range\">{} · {} · {stato} · {sem}</div>",
+                        fill(t.budget_range, &[&fmt::int(lo as f64), &fmt::int(hi as f64), &st.budget_text()]),
+                        esc(tip_name)
+                    ));
+                } else {
+                    h.push_str(&big(st.price_color(pv.mid), st.fmt_value(pv.mid), unit));
+                    h.push_str(&format!(
+                        "<div class=\"range\">{} · {} · {stato} · {sem}</div>",
+                        fill(range, &[&st.fmt_value(pv.min), &st.fmt_value(pv.max)]),
+                        esc(tip_name)
+                    ));
+                }
+                // Molte quotazioni OMI restano identiche per anni: lo si dice subito sotto il valore.
+                if let Some(s0) = unchanged_since(&series, st.sem).filter(|s0| st.sem - s0 >= STALE_SEMESTERS) {
+                    let year = (ds.semesters[s0] / 10).to_string();
+                    // Se prima non c'è nessun dato, la revisione può essere più vecchia dei nostri dati.
+                    let year = if series[..s0].iter().all(Option::is_none) { fill(t.or_earlier, &[&year]) } else { year };
+                    h.push_str(&format!("<div class=\"stale\" role=\"note\">{}</div>", fill(t.stale, &[&year])));
+                }
+                if st.lens == Lens::Budget {
+                    h.push_str(&format!("<div class=\"rent\">{}</div>", fill(t.budget_value, &[&st.fmt_value(pv.mid), unit])));
+                } else if let Some(o) = c.value(ds, if rent_section { Market::Sale } else { Market::Rent }, st.tip, st.sem) {
+                    let (sale, rent) = if rent_section { (o.mid, pv.mid) } else { (pv.mid, o.mid) };
+                    let yield_ = fmt::pct((rent * 12.0 / sale) as f64);
+                    let line = if rent_section { fill(t.buy_line, &[&fmt::int(sale as f64), &yield_]) } else { fill(t.rent, &[&fmt::dec1(rent as f64), &yield_]) };
+                    h.push_str(&format!("<div class=\"rent\">{line}</div>"));
+                }
+                if pv.coverage < 0.98 {
+                    h.push_str(&format!("<div class=\"note\">{}</div>", fill(t.coverage, &[&fmt::pct(pv.coverage as f64)])));
+                }
             }
-            if pv.coverage < 0.98 {
-                h.push_str(&format!("<div class=\"note\">{}</div>", fill(t.coverage, &[&fmt::pct(pv.coverage as f64)])));
+            None => {
+                let last = c.zones.iter().filter_map(|(z, _)| ds.last_quoted_semester(*z, st.market, st.tip)).max();
+                h.push_str(&format!(
+                    "<div class=\"big none\">—</div><div class=\"range\">{}{}</div>",
+                    fill(no_quote, &[&esc(tip_name), &sem]),
+                    last.map(|s| fill(t.last_data, &[&format_semester(ds.semesters[s])])).unwrap_or_default()
+                ));
             }
         }
-        None => {
-            let last = c.zones.iter().filter_map(|(z, _)| ds.last_quoted_semester(*z, st.market, st.tip)).max();
-            h.push_str(&format!(
-                "<div class=\"big none\">—</div><div class=\"range\">{}{}</div>",
-                fill(no_quote, &[&esc(tip_name), &sem]),
-                last.map(|s| fill(t.last_data, &[&format_semester(ds.semesters[s])])).unwrap_or_default()
-            ));
-        }
+    }
+    if let Some(line) = garage_line(st, c) {
+        h.push_str(&format!("<div class=\"rent\">{line}</div>"));
     }
     h.push_str("</section>");
 
@@ -188,6 +219,27 @@ pub fn panel_html(st: &State, level: usize, i: u32) -> String {
     h
 }
 
+/// Box (o posto auto coperto) della cella sotto il prezzo di un'abitazione: l'ultimo semestre con
+/// un valore fino a quello scelto, con la data se è più vecchio.
+fn garage_line(st: &State, c: &Cell) -> Option<String> {
+    let (ds, t) = (&st.ds, st.t());
+    if ds.tipologie.get(st.tip).is_none_or(Tipologia::is_parking) {
+        return None;
+    }
+    let (tip, s, pv) = [13u8, 14].iter().find_map(|&code| {
+        let tip = ds.tipologie.iter().position(|x| x.code == code)?;
+        (0..=st.sem).rev().find_map(|s| c.value(ds, Market::Sale, tip, s).map(|pv| (tip, s, pv)))
+    })?;
+    let mut line = fill(t.garage, &[&esc(tip_texts(st, tip).1), &fmt::int(pv.min as f64), &fmt::int(pv.max as f64)]);
+    if let Some(r) = c.value(ds, Market::Rent, tip, s) {
+        line.push_str(&fill(t.garage_rent, &[&fmt::dec1(r.mid as f64)]));
+    }
+    if s != st.sem {
+        line.push_str(&format!(" ({})", format_semester(ds.semesters[s])));
+    }
+    Some(line)
+}
+
 pub fn legend_html(st: &State) -> String {
     let (pal, t) = (st.pal(), st.t());
     let mut h = String::new();
@@ -208,6 +260,37 @@ pub fn legend_html(st: &State) -> String {
                 let v = (lo + (hi - lo) * k as f32 / 4.0).exp();
                 let step = if st.market == Market::Rent { 0.5 } else { 50.0 };
                 h.push_str(&format!("<span>{}</span>", st.fmt_value((v / step).round() * step)));
+            }
+            h.push_str("</div>");
+        }
+        Lens::Yield => {
+            let (lo, hi) = st.yield_scale();
+            let stops: Vec<String> = pal.rent_yield.iter().map(|c| c.css()).collect();
+            h.push_str(&format!(
+                "<div class=\"lt\">{}</div><div class=\"ls\">{} · {}<br><span class=\"help\">{}</span></div><div class=\"grad\" style=\"background:linear-gradient(90deg,{})\"></div><div class=\"ticks\">",
+                t.leg_yield,
+                esc(tip_texts(st, st.tip).1),
+                st.sem_label(),
+                t.leg_yield_help,
+                stops.join(",")
+            ));
+            for k in 0..5 {
+                h.push_str(&format!("<span>{}</span>", fmt::pct1((lo + (hi - lo) * k as f32 / 4.0) as f64)));
+            }
+            h.push_str("</div>");
+        }
+        Lens::Budget => {
+            h.push_str(&format!(
+                "<div class=\"lt\">{}</div><div class=\"ls\">{} · {}<br><span class=\"help\">{}</span></div><div class=\"cats\">",
+                fill(t.leg_budget[st.market as usize], &[&st.budget_text()]),
+                esc(tip_texts(st, st.tip).1),
+                st.sem_label(),
+                t.leg_budget_help
+            ));
+            let b = AREA_CLASSES.map(|v| fmt::int(v as f64));
+            let labels = [format!("< {}", b[0]), format!("{}–{}", b[0], b[1]), format!("{}–{}", b[1], b[2]), format!("{}–{}", b[2], b[3]), format!("> {}", b[3])];
+            for (c, l) in pal.budget.iter().zip(labels) {
+                h.push_str(&format!("<span><i style=\"background:{}\"></i>{l} m²</span>", c.css()));
             }
             h.push_str("</div>");
         }
@@ -282,19 +365,24 @@ pub fn info_html(st: &State) -> String {
     h
 }
 
-/// Elenco delle tipologie: nome e spiegazione, la scelta corrente segnata.
+/// Elenco delle tipologie: nome e spiegazione, la scelta corrente segnata; le pertinenze dopo
+/// un titolo, spente con la lente budget.
 pub fn tip_menu_html(st: &State) -> String {
-    (0..st.ds.tipologie.len())
-        .map(|i| {
-            let (_, name, help) = tip_texts(st, i);
-            format!(
-                "<button type=\"button\" role=\"menuitemradio\" aria-checked=\"{}\" data-tip=\"{i}\"><b>{}</b><small>{}</small></button>",
-                i == st.tip,
-                esc(name),
-                esc(help)
-            )
-        })
-        .collect()
+    let mut h = String::new();
+    for (i, tip) in st.ds.tipologie.iter().enumerate() {
+        if tip.is_parking() && (i == 0 || !st.ds.tipologie[i - 1].is_parking()) {
+            h.push_str(&format!("<div class=\"tipgroup\" role=\"presentation\">{}</div>", st.t().tip_parking));
+        }
+        let (_, name, help) = tip_texts(st, i);
+        h.push_str(&format!(
+            "<button type=\"button\" role=\"menuitemradio\" aria-checked=\"{}\" data-tip=\"{i}\"{}><b>{}</b><small>{}</small></button>",
+            i == st.tip,
+            if st.tip_allowed(i) { "" } else { " disabled" },
+            esc(name),
+            esc(help)
+        ));
+    }
+    h
 }
 
 pub fn keys_html(t: &T) -> String {

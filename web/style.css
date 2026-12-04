@@ -171,7 +171,7 @@ button, select, input { font: inherit; color: inherit; }
 
 /* Dati OMI: compra / affitta e tipologia. Con le lenti del censimento sono spenti. */
 .omi { display: flex; align-items: center; gap: inherit; transition: opacity 0.2s; }
-.omi.dim { opacity: 0.45; }
+.omi.dim, .market.dim { opacity: 0.45; }
 .omi :disabled { cursor: default; }
 
 /* Sezioni compra / affitta: interruttore a due metà, la sezione attiva in oro. */
@@ -222,6 +222,18 @@ button, select, input { font: inherit; color: inherit; }
 .tipmenu b { font-family: var(--serif); font-size: 13px; font-weight: 700; letter-spacing: 0.03em; }
 .tipmenu button[aria-checked="true"] b { color: var(--gold); }
 .tipmenu small { font-size: 11.5px; color: var(--ink-2); }
+.tipmenu button:disabled { opacity: 0.4; cursor: default; background: transparent; }
+.tipgroup {
+  margin-top: 4px; padding: 6px 12px 2px; border-top: 1px solid var(--line);
+  font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2);
+}
+
+/* Budget, solo con la sua lente: subito a destra del suo pulsante, − cursore + e importo come la
+   linea del tempo. */
+.budgetbox { display: flex; align-items: center; gap: 6px; }
+.budgetbox[hidden] { display: none; }
+#budget { width: 120px; accent-color: var(--bronze); }
+#budgetlabel { font-family: var(--serif); font-weight: 700; color: var(--gold); white-space: nowrap; min-width: 76px; }
 
 .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .langs { display: flex; gap: 3px; }
@@ -370,6 +382,23 @@ button, select, input { font: inherit; color: inherit; }
 .zoom { position: fixed; right: 16px; bottom: calc(var(--foot-h) + 16px); display: flex; flex-direction: column; gap: 6px; z-index: 7; }
 #panel.open ~ .zoom { right: calc(min(380px, 100vw - 32px) + 28px); }
 
+/* Solo la mappa (telefono, anche in orizzontale): barra e linea del tempo escono dallo schermo e
+   non ricevono il fuoco; legenda, zoom e pannello scendono ai bordi. Il pulsante sta in cima
+   alla colonna dello zoom, nello stesso punto per nascondere e per riportare. Non si ricorda
+   tra una visita e l'altra: all'avvio i comandi si vedono sempre. */
+#maponly { display: none; }
+#maponly[aria-pressed="false"] .ic-shrink, #maponly[aria-pressed="true"] .ic-expand { display: none; }
+#topbar, #foot { transition: transform 0.25s ease; }
+.zoom, .legendbox { transition: bottom 0.25s ease; }
+@media (max-width: 760px), (max-height: 560px) {
+  #maponly { display: inline-grid; margin-bottom: 6px; }
+  body.map-only { --topbar-h: env(safe-area-inset-top, 0px); --foot-h: env(safe-area-inset-bottom, 0px); }
+  body.map-only #topbar { transform: translateY(calc(-100% - 6px)); }
+  body.map-only #foot { transform: translateY(calc(100% + 6px)); }
+  body.map-only #topbar, body.map-only #foot { visibility: hidden; transition: transform 0.25s ease, visibility 0s linear 0.25s; }
+}
+@media (prefers-reduced-motion: reduce) { #topbar, #foot, body.map-only #topbar, body.map-only #foot, .zoom, .legendbox { transition: none; } }
+
 /* Minimappa, nell'angolo in basso a destra accanto alla colonna dello zoom (34 px + 10 di spazio),
    allineata in basso con lei: compare zoomando molto (classe "on", vedi MINIMAP_SHOW in state.rs)
    e i pulsanti non si spostano mai, così un clic su "+" non finisce sulla minimappa. L'altezza del
@@ -450,11 +479,31 @@ kbd {
 #loading .err { color: var(--err); font-family: var(--sans); max-width: 520px; text-align: center; padding: 0 16px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Sorpresa (vedi egg_check in state.rs): una W d'oro nasce al centro, cresce oltre lo schermo e
+   svanisce in 3 secondi, sopra tutto e senza fermare i clic. Con meno movimento: solo dissolvenza. */
+.egg {
+  position: fixed; inset: 0; z-index: 50; pointer-events: none;
+  display: grid; place-items: center; overflow: hidden;
+  font: 700 80vmin/1 var(--serif); color: var(--gold);
+  text-shadow: 0 0 0.04em var(--bronze), 0 0 0.12em var(--bronze-2);
+  /* Cresce rallentando fino a coprire lo schermo verso la fine; svanisce lenta e poi in fretta. */
+  animation: egg-grow 3s cubic-bezier(0.25, 0.45, 0.45, 1), egg-fade 3s ease-in;
+  will-change: transform, opacity;
+  /* Lo stile di base è quello finale, invisibile: a fine animazione il browser può dipingere un
+     frame senza animazione prima che l'elemento se ne vada, e la W lampeggiava. */
+  opacity: 0; transform: scale(2);
+}
+@keyframes egg-grow { from { transform: scale(0.03); } to { transform: scale(2); } }
+@keyframes egg-fade { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .egg { transform: none; animation: egg-fade 3s ease-in; } }
+
 /* ---------------------------------------------------------------- schermi stretti */
 /* Barra su una riga fino ai portatili: via le parole lunghe delle lenti, poi il badge (se non
    avvisa di dati nuovi). */
 @media (max-width: 1400px) { .badge:not(.stale) { display: none; } }
 @media (max-width: 1630px) { .lenses .long { display: none; } }
+/* Col cursore del budget in barra servono le parole brevi anche sugli schermi larghi. */
+#topbar:has(#budgetbox:not([hidden])) .lenses .long { display: none; }
 /* Sotto i 1175 px vanno a capo i pulsanti di destra; appena sopra il telefono anche le lenti dopo
    il separatore, e lì lui resterebbe da solo a inizio riga. */
 @media (min-width: 761px) and (max-width: 880px) { .divider { display: none; } }
@@ -473,6 +522,9 @@ kbd {
   .lenses .long { display: none; }
   .divider { margin: -3px 0; }
   .pill { max-width: 38vw; padding: 5px 10px; font-size: 12px; }
+  /* Budget: riga intera sotto le lenti. */
+  .budgetbox { order: 4; flex: 1 1 100%; }
+  #budget { flex: 1; min-width: 0; width: auto; }
   .timebox { padding: 6px 12px 0; }
   .timebox input[type="range"] { flex: 1; min-width: 0; width: auto; }
   .badge { display: none; }

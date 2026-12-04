@@ -30,6 +30,14 @@ pub const RESIDENTIAL: [(u8, &str); 5] = [
     (22, "Abitazioni tipiche dei luoghi"),
 ];
 
+/// Pertinenze della casa (codice, nome), dopo le abitazioni: le autorimesse commerciali (16) no.
+pub const PARKING: [(u8, &str); 3] = [(13, "Box"), (14, "Posti auto coperti"), (15, "Posti auto scoperti")];
+
+/// Tipologie tenute, nell'ordine dell'app: prima le abitazioni (gli indici dei link restano), poi le pertinenze.
+pub fn kept_types() -> impl Iterator<Item = (u8, &'static str)> {
+    RESIDENTIAL.into_iter().chain(PARKING)
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct ValueRow {
     pub sem: u16,
@@ -183,7 +191,7 @@ pub fn ingest(p: &Project, lock: &mut Lock) -> Result<()> {
         }
     };
     eprintln!(
-        "  normalizzati: {} quotazioni residenziali, {} zone, {} perimetri\n  semestri quotazioni: {}\n  semestri perimetri:  {}",
+        "  normalizzati: {} quotazioni (abitazioni e pertinenze), {} zone, {} perimetri\n  semestri quotazioni: {}\n  semestri perimetri:  {}",
         data.values.len(),
         data.zones.len(),
         data.perimeters.len(),
@@ -338,8 +346,8 @@ fn parse_table(text: &str, name: &str, ctx: &mut Ctx, out: &mut OmiData) {
         }
         if is_values {
             let cod_tip: u8 = get(&rec, c_tip).parse().unwrap_or(0);
-            let Some(&(_, tip_name)) = RESIDENTIAL.iter().find(|(c, _)| *c == cod_tip) else {
-                continue; // solo tipologie residenziali
+            let Some((_, tip_name)) = kept_types().find(|(c, _)| *c == cod_tip) else {
+                continue; // solo abitazioni e pertinenze
             };
             let descr = get(&rec, c_tipd);
             let cmin = parse_num(&get(&rec, c_cmin));
@@ -550,9 +558,10 @@ NORD-EST|PN|093037|H657|H657|SACILE|B|B1|ZONA CENTRALE|1|20|N|20|NORMALE|900|115
     }
 
     #[test]
-    fn parses_post2016_values_residential_only_and_province() {
+    fn parses_post2016_values_homes_and_garages_of_the_province() {
         let (d, _) = read(&[("QI_294577_1_20182_VALORI.csv", VALORI_2018)]);
-        assert_eq!(d.values.len(), 1, "solo la riga residenziale di PN");
+        let tips: Vec<u8> = d.values.iter().map(|v| v.cod_tip).collect();
+        assert_eq!(tips, vec![20, 13], "abitazioni e box di PN, niente capannoni");
         let v = &d.values[0];
         assert_eq!((v.sem, v.pro_com, v.cat.as_str(), v.zona.as_str()), (20182, 93037, "H657", "B1"));
         assert_eq!((v.compr_min, v.compr_max, v.loc_min, v.loc_max), (800.0, 1000.0, 2.9, 4.3));

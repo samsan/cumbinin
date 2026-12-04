@@ -8,7 +8,9 @@ Cerchi casa da comprare / affittare? Mappa del mercato della casa in Friuli Vene
 
 Per ogni area:
 
-- il prezzo al m² e la sua storia dal 2016;
+- il prezzo al m² e la sua storia dal 2016, anche di box e posti auto;
+- il rendimento lordo dell'affitto (quando conviene comprare e quando affittare);
+- quanti m² compri o affitti con il tuo budget;
 - l'epoca degli edifici;
 - l'edilizia recente
 - i volumi di compravendita
